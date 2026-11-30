@@ -2,8 +2,9 @@
 // バージョンを公開するたび、先頭に1件追加すること。
 // date は確認済みの公開日だけ記入。推測で日付を付けないこと。
 // 旧版は当時の主要変更をまとめたもの。細かな修正をすべて列挙しているわけではありません。
-export const APP_VERSION = 'v3.30.0';
+export const APP_VERSION = 'v3.31.0';
 export const RELEASE_NOTES = Object.freeze([
+  {version:'v3.31.0',title:'Family OS共通ログイン（保護者）',changes:['保護者本人の確認を経たFamily OS共通ログインに対応','既存UID・履歴・子ども画面のログイン・Firestoreルールは変更なし','Family OS側のSSO設定が必要。従来ログインも引き続き利用可能']},
   {version:'v3.30.0',title:'Family OS横断連携の状態確認',changes:['既存のローカル共通音声IPCに読取専用の状態照会を追加','連携バージョン・認証済み接続状態・待機件数のみを共有。個人名・本文・ゲーム履歴・認証情報は共有しない','通知再生やFirestoreルールは変更なし。Ubuntuの連携サーバー更新が必要']},
   {version:'v3.29.0',title:'Family OSとの共通音声連携',changes:['Ubuntu上の既存Google HomeブリッジをFamily OSと共用できるよう正式対応','既存通知の優先・静音・ミュート・再生競合防止を維持。Family OS連携は明示設定時のみ有効','連携サーバーの更新が必要。Firestoreルール、ゲーム・動画管理、既存通知設定は変更なし']},
   {version:'v3.28.0',title:'Google Home ゲーム・動画の経過通知',changes:['ゲーム・動画の現在の利用開始から実利用60分ごとに経過時間を読み上げ','一時停止中は通知せず、停止時間を除外。終了・切替で通知を取消','通知種類と出力先を個別設定可能。初期値OFF。Firestoreルール公開と連携PC更新が必要']},
