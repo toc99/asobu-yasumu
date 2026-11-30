@@ -21,8 +21,8 @@ test('date field label can shrink within a grid and remains a real date input',(
   assert.match(css,/body\[data-role="parent"\] #settings-form \.child-settings label\s*\{\s*grid-template-columns:minmax\(0,1fr\)/);
   assert.match(css,/input\[type="date"\]::-webkit-date-and-time-value\s*\{\s*min-width:0;/);
 });
-test('release version and stylesheet cache match v3.28.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.28\.0'/);
-  assert.match(parent,/style\.css\?v=3\.28\.0/);
-  assert.match(read('sw.js'),/asobu-yasumu-v3-28-0-hourly-play/);
+test('release version and stylesheet cache match v3.29.0',()=>{
+  assert.match(notes,/APP_VERSION = 'v3\.29\.0'/);
+  assert.match(parent,/style\.css\?v=3\.29\.0/);
+  assert.match(read('sw.js'),/asobu-yasumu-v3-29-0-family-os-ipc/);
 });
