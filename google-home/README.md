@@ -198,3 +198,6 @@ AH56/DのLinux版では既存のWi-Fi watchdogのログを読み取り専用coll
 
 ## v3.29.0 Family OS共通音声連携
 Linux限定、既存ブリッジを再利用するオプトイン機能。[移行・検証・切り戻し](family-os-ipc.md)。試験導入済み環境では既存設定・通知履歴を保持して正式mainへ更新する。Windows版・既存単独利用は従来どおり。
+
+## v3.30.0 Family OS状態照会
+既存のオプトインIPCに状態照会を追加。追加認証設定・依存関係・Firestoreルール変更なし。既存Ubuntuではmainの更新後に連携サービスだけ再起動。詳細はfamily-os-ipc.md。

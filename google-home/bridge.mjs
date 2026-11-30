@@ -270,6 +270,10 @@ function pump(){
 let familySocket,familyScanAt=0,familyScanIds=new Set();
 if(process.platform==='linux'&&process.env.GH_FAMILY_OS_IPC==='1'){
  familySocket=startFamilySocket(path.join(stateDir,'family-os.sock'),async req=>{
+  if(req.op==='status'){
+   const authorized=!!cfg&&cfg.bridgeUid===uid&&Date.now()-onlineAt<90000&&freshDocs.size===4&&!stopped;
+   return {result:'status',version:BRIDGE_VERSION,state:authorized?(cfg.enabled?'ready':'disabled'):'unavailable',pending:authorized?pending.size:null,busy:authorized&&(playing||probing),cloudCheckedAt:authorized?onlineAt:null};
+  }
   if(stopped||!current())return {result:'skipped',reason:'bridge_unavailable'};
   if(playing||probing||pending.size)return {result:'skipped',reason:'bridge_busy'};
   if(req.expiresAt<=Date.now())return {result:'skipped',reason:'expired'};

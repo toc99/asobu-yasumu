@@ -11,3 +11,6 @@
 
 ## v3.29.0 Family OS共通音声連携
 [Ubuntu共通音声ブリッジの運用・更新手順](google-home/family-os-ipc.md)。既存Google Homeサービスを共用するオプトイン機能。Firestoreルールの変更なし。
+
+## v3.30.0 Family OS横断管理
+[共通音声IPCの読取専用状態照会](google-home/family-os-ipc.md)。既存設定・Firebaseルール・通知動作は維持。
