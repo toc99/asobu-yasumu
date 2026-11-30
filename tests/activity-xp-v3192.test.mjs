@@ -30,10 +30,10 @@ test('Firestore XP credit matches the approval record and supports old cached cl
   assert.match(rules,/next\.diff\(prev\)\.affectedKeys\(\)\.hasOnly\(\['status','reviewedAt','reviewedBy','awardedXp'\]\)/);
 });
 
-test('release notes and service worker identify v3.28.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.28\.0'/);
+test('release notes and service worker identify v3.29.0',()=>{
+  assert.match(notes,/APP_VERSION = 'v3\.29\.0'/);
   assert.match(notes,/version:'v3\.19\.2',title:'6件目以降/);
-  assert.match(sw,/asobu-yasumu-v3-28-0-hourly-play/);
+  assert.match(sw,/asobu-yasumu-v3-29-0-family-os-ipc/);
   for(const f of ['index.html','parent.html','app.js'])
-    assert.match(read(f),/3\.28\.0/);
+    assert.match(read(f),/3\.29\.0/);
 });
