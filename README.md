@@ -14,3 +14,6 @@
 
 ## v3.30.0 Family OS横断管理
 [共通音声IPCの読取専用状態照会](google-home/family-os-ipc.md)。既存設定・Firebaseルール・通知動作は維持。
+
+## v3.31.0 Family OS保護者SSO
+専用family-sso.htmlはFamily OSから明示的に開いた別ウィンドウ専用。初回は正しいTailscale HTTPS originを手入力して登録し、保護者アカウントをFirebaseへ直接再認証する。トークンは固定origin・同一ウィンドウ・nonceで検証しURLに載せない。子ども用認証・Firestoreルール・既存UIDは維持。既存ログイン済みアカウントの自動上書きなし。SSOセッションはブラウザーセッション限定。Family OSの設定を要する。
