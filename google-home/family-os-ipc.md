@@ -1,4 +1,6 @@
-# Optional Family OS IPC (development)
-Linux only, opt in with GH_FAMILY_OS_IPC=1 in the existing local env file. Same user and existing lifetime-flock-protected bridge. No TCP or Firebase rule changes. Socket .local/family-os.sock in a private directory. Existing bridge is the sole Cast executor. Family OS waits for idle, obeys both quiet policies, selects discovered devices by UUID. No retry after ambiguous playback. This is a development branch, not a release or deployed change. Test with node --test tests/family-os-ipc.test.mjs; verify actual device playback before production. Disable opt-in and restart bridge to roll back.
-
-Existing Asobu queue takes precedence when waiting; a Family request receiving bridge_busy may retry until its own deadline. Other errors, disconnected socket, or unknown results must not be retried automatically. Both Asobu and Family OS quiet hours apply. A fresh Family scan allows a newly discovered UUID for up to 5 minutes, with device identity checked again by cast.py. Cloud health and existing authorized configuration must remain current for IPC availability. No changes to existing application version or deployed main until coordinated integration approval.
+# Family OS共通音声ブリッジ v3.29.0
+Linux限定、既存 google-home/.env.local に GH_FAMILY_OS_IPC=1 を設定して明示有効化。同一Unixユーザー・既存ブリッジのlifetime flockが信頼境界。ソケット .local/family-os.sock、親ディレクトリ700、ソケット600。TCP公開・Firestoreルール変更なし。既存ブリッジを単一Cast実行主体とし、既存通知を優先、両方の静音時間、ミュート・他メディア再生を尊重。許可済みスピーカーUUIDを使用し、曖昧な再生結果は再試行しない。bridge_busyのみ期限内再試行。既存クラウド認証設定の鮮度が前提。
+## 試験版から正式版への移行
+通知・バス監視時間外に実施。git status --short と現在のHEADを確認し、追跡ファイル変更があれば中止。既知の未追跡package-lock.jsonは消さない。git fetch origin main、git switch main、git merge --ff-only origin/main の順。正式mainにv3.29.0が反映されていることを確認してから実施。既存設定・.local・delivery.jsonを保持。テスト成功後 sudo systemctl restart asobu-google-home.service。Family OSのworker.env のsharedモード・ソケットパスは維持。双方から音声試験、機器検出・静音を確認。依存関係・Firestoreルール変更なし。失敗時はサービス停止後、控えた旧コミットへ切り戻して再起動。
+## 無効化
+GH_FAMILY_OS_IPCを外してブリッジ再起動するとFamily OS連携のみ無効。Family OSは直接Castへ自動フォールバックしない。既存通知は維持。
