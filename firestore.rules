@@ -28,8 +28,8 @@ service cloud.firestore {
         && next.updatedAt == request.time;
     }
     // v3.32: Japanese calendar day, independent of the game/rest cycle.
-    function videoDay(t) { return math.floor((t+32400000)/86400000); }
-    function videoDayStart(t) { return videoDay(t)*86400000-32400000; }
+    function videoDay(t) { return int(math.floor((t + 32400000) / 86400000)); }
+    function videoDayStart(t) { return videoDay(t) * 86400000 - 32400000; }
     function videoMax(a,b) { return a>b?a:b; }
     function videoMin(a,b) { return a<b?a:b; }
     function validDailyVideoMap(m,t) {
