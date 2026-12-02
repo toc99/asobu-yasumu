@@ -1,3 +1,4 @@
+import {dailyVideoUsageAfter,dailyVideoContribution,videoDailyPauseReset} from '../video-cycle-policy.js';
 import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -50,6 +51,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
       const dur=end-start-pauseMs;
       tx.update(ref,{
         videoStartedAt:null,videoDurationMinutes:0,endedAt:null,
+        dailyVideoUsage:dailyVideoUsageAfter(snap.data(),end,dailyVideoContribution(snap.data(),start,end,dur)),
         restStart:end,restUntil:end+dur,lastDuration:dur,lastSessionId:session.id,
         pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,updatedAt:serverTimestamp()
       });
@@ -115,6 +117,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
       tx.update(ref,{
         activeStart:0,deviceId:null,startedAt:null,endedAt:null,
         videoStartedAt:serverTimestamp(),videoDurationMinutes:30,
+        dailyVideoUsage:dailyVideoUsageAfter(p,end),videoDailyPause:videoDailyPauseReset(),
         pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,
         cycleUsedMs:dur,lastSwitchSessionId:transition.id,updatedAt:serverTimestamp()
       });
@@ -132,6 +135,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
       const end=Date.now(),start=p.videoStartedAt.toMillis(),dur=end-start,total=p.cycleUsedMs+dur;
       tx.update(ref,{
         videoStartedAt:null,videoDurationMinutes:0,endedAt:null,
+        dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,dur)),
         restStart:end,restUntil:end+total,lastDuration:total,lastSessionId:finish.id,
         cycleUsedMs:0,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,updatedAt:serverTimestamp()
       });
@@ -192,6 +196,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
       const snap=await tx.get(ref),p=snap.data(),start=p.videoStartedAt.toMillis(),end=Date.now(),dur=end-start;
       tx.update(ref,{
         videoStartedAt:null,videoDurationMinutes:0,activeStart:end,
+        dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,dur)),
         deviceId:'sw1',startedAt:serverTimestamp(),endedAt:null,
         pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,
         cycleUsedMs:dur,cycleVideoUsedMs:dur,lastSwitchSessionId:transition.id,updatedAt:serverTimestamp()
