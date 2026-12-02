@@ -1798,6 +1798,8 @@ service cloud.firestore {
                 && validKidCycleSwitch(h,playerId))
           || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['restException'])
                 && validKidExceptionStart(h,playerId))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['videoStartedAt','videoDurationMinutes'])
+              && validKidVideoUpdate(h, playerId))
           || validKidFavoriteTeamUpdate()
           || validKidPauseStart()
           || validKidPauseResume(h)
@@ -1810,8 +1812,6 @@ service cloud.firestore {
           || validV33UndoStart()
           || validV33UndoEnd(h, playerId)
           || validKidManualRestUpdate(h, playerId)
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['videoStartedAt','videoDurationMinutes'])
-              && validKidVideoUpdate(h, playerId))
           || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex'])
               && validKidRewardProfileUpdate(h, playerId))
           ))) && playerId in ['older','younger'];
