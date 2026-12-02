@@ -48,11 +48,11 @@ service cloud.firestore {
       let m=p.get('videoDailyPause',{});
       return m.get('day',-1)==videoDay(t)?m.get('usedMs',0):0;
     }
-    function dailyVideoCharge(p,start,end,duration) {
+    function dailyVideoCharge(p,start,end,elapsedMs) {
       let boundary=videoDayStart(end);
       let paused=p.get('pauseStartedAt',null);
       let activeEnd=paused is timestamp?videoMin(end,paused.toMillis()):end;
-      return start>=boundary?duration:videoMin(duration,videoMax(0,activeEnd-boundary-dailyVideoPauseToday(p,end)));
+      return start>=boundary?elapsedMs:videoMin(elapsedMs,videoMax(0,activeEnd-boundary-dailyVideoPauseToday(p,end)));
     }
     function dailyVideoActive(p,t) {
       let start=p.videoStartedAt.toMillis();
