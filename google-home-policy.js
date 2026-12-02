@@ -1,6 +1,6 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {effectivePausedMillis} from './pause-timing.js';
-import {remainingVideoMs,recordedVideoMillis} from './video-cycle-policy.js';
+import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
 export const MIN=60000, DAY=86400000, JST=32400000;
@@ -106,7 +106,9 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    const gm=Math.min(Number(c.gameMinutes)||60,p.restException?.state==='active'?(Number(p.restException.maxMinutes)||60):240);
    const duration=game?gm*MIN:remainingVideoMs(limit,recordedVideoMillis(p));
    const pausedMs=effectivePausedMillis(p,now);
-   const due=start+duration+pausedMs;
+   const daily=!game&&(p.dailyVideoUsage||p.videoDailyPause);
+   const due=daily?dailyVideoDeadline(p,dailyVideoLimit(settings),now):start+duration+pausedMs;
+   const dueSession=daily?session+':day:'+videoDayIndex(now):session;
    add(mode+'Start',session,game?(stamp(p.startedAt)||start):start,name+'、'+word+'を開始したよ。',30000);
    if(!paused){
     // Only the latest completed whole hour is eligible; never replay an old backlog.
@@ -116,9 +118,9 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
      add(mode+'Elapsed',session+':'+hours,milestone,name+'、'+word+'を始めてから'+hours+'時間が経ったよ。',120000);
     }
     const warn=Number(c.warningMinutes)*MIN;
-    if(duration>warn)add(mode+'Warning',session,due-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
-    add(mode+'Due',session,due,name+'、'+word+'のお知らせ時間だよ。終わる準備をしよう。');
-    add('forgotten',session,due+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
+    if((daily?dailyVideoLimit(settings)*MIN:duration)>warn)add(mode+'Warning',dueSession,due-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
+    add(mode+'Due',dueSession,due,name+'、'+word+'のお知らせ時間だよ。終わる準備をしよう。');
+    add('forgotten',dueSession,due+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
    }
   }else{
    const due=restDeadline(p,settings),startRest=Number(p.restStart)||0;

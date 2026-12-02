@@ -1,17 +1,17 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.31.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.31.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.31.0';
-import {recordedVideoMillis,remainingVideoMs,nextVideoUseMs} from './video-cycle-policy.js?v=3.31.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.31.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.31.0';
-import {setupFeedback} from './feedback.js?v=3.31.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.31.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.31.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.32.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.32.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.32.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage} from './video-cycle-policy.js?v=3.32.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.32.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.32.0';
+import {setupFeedback} from './feedback.js?v=3.32.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.32.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.32.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.31.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.32.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -262,7 +262,7 @@ async function togglePlayPause(id){
   if(!confirm(resume?playerLabel(id)+'：ゲーム・動画を再開しますか？':playerLabel(id)+'：ゲーム・動画を中断しましたか？\n一時停止の時間は利用時間・休憩時間に含みません。'))return;
   await runLocked(async()=>{
     await dbApi.runTransaction(db,async tx=>{
-      const ref=refProfile(id),snap=await tx.get(ref);
+      const ref=refProfile(id),[snap,settingsSnap]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
       if(!snap.exists())throw Error('プロフィールがありません。');
       const p=snap.data(),start=Number(p.activeStart)>0?Number(p.activeStart):videoStartedMillis(p),now=Date.now();
       if(!start)throw Error('ゲーム・動画が終了しています。');
@@ -276,7 +276,9 @@ async function togglePlayPause(id){
       }else{
         const pausedFor=now-pauseStartedMillis(p);
         if(pausedFor<0||pausedFor>7*DAY)throw Error('一時停止時間が正しくありません。');
-        tx.update(ref,{pauseStartedAt:null,pauseTotalMs:(Number(p.pauseTotalMs)||0)+pausedFor,updatedAt:dbApi.serverTimestamp()});
+        const video=videoStartedMillis(p)>0;
+        if(video&&videoDayRemaining(p,now,dailyVideoLimit(settingsSnap.data()),historicalVideoUsage(model.sessions,id,now))<=0)throw Error('今日の動画時間を使い切りました。動画を終了してください。');
+        tx.update(ref,{pauseStartedAt:null,pauseTotalMs:(Number(p.pauseTotalMs)||0)+pausedFor,...(video?{videoDailyPause:dailyVideoPauseAfterResume(p,now)}:{}),updatedAt:dbApi.serverTimestamp()});
         appendAudit(tx,'play_resume',id,'一時停止','再開');
       }
     });
@@ -1905,32 +1907,46 @@ const VIDEO_SHORTCUT_NAME = 'あそぶやすむ動画タイマー';
 function videoStartedMillis(p){const ms=stampMillis(p?.videoStartedAt);return ms>0?Math.floor(ms):0;}
 function videoLimitOf(p){const n=Number(p?.videoDurationMinutes);return Number.isInteger(n)&&n>=1&&n<=240?n:30;}
 function cycleVideoUsedMs(p){return recordedVideoMillis(p);}
-function videoCycleRemaining(p,limit=Number(model.settings.videoLimitMinutes)||30){return remainingVideoMs(limit,cycleVideoUsedMs(p));}
-function videoDueMillis(p,now=Date.now()){const start=videoStartedMillis(p);return start?start+videoCycleRemaining(p,videoLimitOf(p))+totalPausedMillis(p,now):0;}
+function videoHistoryBaseline(p,now){
+ const id=ids.find(id=>model.profiles[id]===p);
+ return id?historicalVideoUsage(model.sessions,id,now):0;
+}
+function videoDayRemaining(p,now=Date.now(),limit=dailyVideoLimit(model.settings),baseline=videoHistoryBaseline(p,now)){return dailyVideoRemaining(p,limit,now,baseline);}
+function videoDueMillis(p,now=Date.now()){return dailyVideoDeadline(p,dailyVideoLimit(model.settings),now,videoHistoryBaseline(p,now));}
+// Legacy completed sessions are counted on first use of the day. New transactions persist the authoritative total.
+async function readVideoDayBaseline(id){
+ const now=Date.now(),day=videoDayIndex(now);
+ if(model.profiles[id]?.dailyVideoUsage?.day===day)return {day,usedMs:0};
+ const q=dbApi.query(sessionsRef(),dbApi.where('end','>=',videoDayStart(now)),dbApi.orderBy('end','desc'),dbApi.limit(501));
+ const snap=await dbApi.getDocsFromServer(q);
+ if(snap.size>500)throw Error('今日の利用履歴が多いため保護者に確認してください。');
+ return {day,usedMs:historicalVideoUsage(snap.docs.map(d=>d.data()),id,now)};
+}
+function baselineAt(b,now){if(b.day!==videoDayIndex(now))throw Error('日付が変わりました。もう一度操作してください。');return b.usedMs;}
 function videoShortcutUrl(minutes){
   const n=Math.max(1,Math.min(240,Math.floor(Number(minutes)||30)));
   return `shortcuts://run-shortcut?name=${encodeURIComponent(VIDEO_SHORTCUT_NAME)}&input=text&text=${encodeURIComponent(String(n))}`;
 }
 function renderVideoAction(id,p,now=Date.now()){
-  const start=videoStartedMillis(p),minutes=videoLimitOf(p),due=videoDueMillis(p,now),active=!!start,paused=isPlayPaused(p);
-  const videoExhausted=videoCycleRemaining(p)<=0&&cycleUsedMs(p)>0;
+  const start=videoStartedMillis(p),minutes=dailyVideoLimit(model.settings),due=videoDueMillis(p,now),active=!!start,paused=isPlayPaused(p);
+  const dailyRemaining=videoDayRemaining(p,now),videoExhausted=dailyRemaining<=0;
   const junior=!isParentPage&&ageModeForChild(id,now)==='junior';
   if(!active){
-    if(isParentPage)return '';
-    return `<div class="video-box"><div class="video-head">${junior?'📺 どうがを みる':'📺 動画を見る'} <small>${junior?'おしらせ':'お知らせ'}：${Number(model.settings.videoLimitMinutes)||30}分</small></div>`+
+    if(isParentPage)return `<div class="video-box"><div class="video-head">今日の動画 <small>上限 ${minutes}分</small></div><p class="video-note" data-video-daily>今日の残り ${hms(dailyRemaining)}／${minutes}分</p></div>`;
+    return `<div class="video-box"><div class="video-head">${junior?'📺 どうがを みる':'📺 動画を見る'} <small data-video-daily>今日の残り ${hms(dailyRemaining)}／${minutes}分</small></div>`+
       (isParentPage?'<p class="video-note">動画も利用時間に加算。終了後は同じ長さだけ休みます。</p>':
        `<button type="button" class="btn video-start" data-video-start="${id}" ${p.activeStart>0||videoExhausted||(waitingRemaining(p,now)>0&&!exceptionOffer(p,now))||busy||!canOperate()?'disabled':''}>${junior?'▶️ どうがを みる':'▶️ 動画を見る'}</button>`)+
-      (videoExhausted?'<p class="video-note">この利用サイクルの動画枠は終了。ゲームを終了して休憩が終わるまで、動画の再開はできません。</p>':'')+'</div>';
+      (videoExhausted?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':'')+'</div>';
   }
   const remaining=Math.max(0,due-now),overdue=now>=due;
   const label=paused?`一時停止中・残り ${hms(remaining)}`:overdue?'時間になったよ！':`あと ${hms(remaining)}`;
   const nativeAction=!isParentPage&&!paused&&!overdue?`<a class="btn video-shortcut" href="${safe(videoShortcutUrl(Math.max(1,Math.ceil(remaining/MIN))))}" aria-label="iPadの標準タイマーを残り${Math.max(1,Math.ceil(remaining/MIN))}分で設定する">🔔 iPadの通知タイマーをセット</a>`:'';
   const switchAction=!isParentPage&&!paused?`<button type="button" class="btn outline" data-switch-mode="${id}:game" ${busy||!canOperate()?'disabled':''}>🎮 ゲームにきりかえる</button>`:'';
   const stopAction=!isParentPage?`<button type="button" class="btn outline video-stop" data-video-stop="${id}" ${busy||!canOperate()?'disabled':''}>${junior?'⏹️ どうがを やめたよ':'⏹️ 動画をおわる'}</button>`:'';
-  const pauseAction=!isParentPage?`<button type="button" class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()?'disabled':''}>${paused?'▶️ 動画を再開':'⏸️ 動画を一時停止'}</button>`:'';
-  return `<div class="video-box ${paused?'video-paused':overdue?'video-overdue':''}"><div class="video-head">${junior?'📺 どうがを みているよ':'📺 動画を見ているよ'} <small>このサイクルの動画上限${minutes}分</small></div>`+
+  const pauseAction=!isParentPage?`<button type="button" class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()||(paused&&videoExhausted)?'disabled':''}>${paused?'▶️ 動画を再開':'⏸️ 動画を一時停止'}</button>`:'';
+  return `<div class="video-box ${paused?'video-paused':overdue?'video-overdue':''}"><div class="video-head">${junior?'📺 どうがを みているよ':'📺 動画を見ているよ'} <small>1日の動画上限${minutes}分</small></div>`+
     `<div class="video-countdown">${safe(label)}</div>`+
-    (paused?'<p class="video-note">動画を止めてね。iPad標準タイマーは自動停止しないため、使っている場合は手動で停止し、再開後に設定し直してください。</p>':overdue?'<p class="video-note">お知らせ時間になりました。動画を終えるか保護者に相談してね。</p>':'')+
+    (paused?'<p class="video-note">動画を止めてね。iPad標準タイマーは自動停止しないため、使っている場合は手動で停止し、再開後に設定し直してください。</p>':overdue?'<p class="video-note">今日の動画時間を使い切ったよ。動画を終了してね。</p>':'')+
     (isParentPage?'':`<p class="video-note">YouTubeを開いている間に知らせるには、下のボタンからiPad標準タイマーを起動してね。</p>`)+
     `<div class="video-actions">${pauseAction}${switchAction}${nativeAction}${stopAction}</div></div>`;
 }
@@ -1948,7 +1964,7 @@ function checkVideoNotices(now=Date.now()){
     videoNoticeSent.add(key);
     if(previous===key)continue;
     try{localStorage.setItem(storageKey,key);}catch{}
-    showRestNotice(`${playerLabel(id)}：動画の時間だよ！`,`${videoLimitOf(p)}分になりました。動画をいったん終わろう。`,`video-${id}-${due}`);
+    showRestNotice(`${playerLabel(id)}：動画の時間だよ！`,`今日の動画時間を使い切りました。動画を終わろう。`,`video-${id}-${due}`);
   }
 }
 // v3.17.0: 保護者承認制の例外利用。以前の休憩残量を消さず次回に繰り越す。
@@ -2027,7 +2043,7 @@ async function cancelRestException(id){
 async function startVideo(id){return runLocked(async()=>{
   if(!ids.includes(id))throw Error('対象の子どもが不正です。');
   warmAudio();
-  const ref=refProfile(id);
+  const ref=refProfile(id),baseline=await readVideoDayBaseline(id);
   const startedMinutes=await dbApi.runTransaction(db,async tx=>{
     const [snap,settingsSnap]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
     if(!snap.exists())throw Error('子どものデータが見つかりません。');
@@ -2035,13 +2051,15 @@ async function startVideo(id){return runLocked(async()=>{
     if(p.activeStart>0)throw Error('ゲーム中は動画タイマーを開始できません。');
     if(videoStartedMillis(p)>0)throw Error('すでに動画を見ています。');
     if(waitingRemaining(p,Date.now())>0&&!exceptionOffer(p))throw Error('休憩中は保護者の特例許可が必要です。');
-    if(videoCycleRemaining(p)<=0&&cycleUsedMs(p)>0)throw Error('この連続利用の動画時間を使い切りました。ゲーム終了後に休憩してください。');
-    const configured=Number(settingsSnap.exists()?settingsSnap.data().videoLimitMinutes:30)||30;
+    const now=Date.now(),prior=baselineAt(baseline,now),configured=dailyVideoLimit(settingsSnap.data());
+    const remaining=videoDayRemaining(p,now,configured,prior);
+    if(remaining<=0)throw Error('今日の動画時間を使い切りました。明日また見よう。');
     if(!Number.isInteger(configured)||configured<1||configured>240)throw Error('保護者設定の動画時間が正しくありません。');
     tx.update(ref,{videoStartedAt:dbApi.serverTimestamp(),videoDurationMinutes:configured,
+      dailyVideoUsage:dailyVideoUsageAfter(p,now,0,prior),videoDailyPause:videoDailyPauseReset(),
       pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,...exceptionStartChange(p),updatedAt:dbApi.serverTimestamp()});
-    appendAudit(tx,'video_start',id,'動画視聴なし',`${configured}分の動画タイマーを開始`);
-    return configured;
+    appendAudit(tx,'video_start',id,'動画視聴なし',`今日の残り${hms(remaining)}で動画を開始`);
+    return Math.ceil(remaining/MIN);
   });
   toast(`動画タイマーを開始しました（${startedMinutes}分）。iPadの通知タイマーもセットしてください。`);
 });}
@@ -2051,19 +2069,20 @@ async function switchUseMode(id,nextMode){
   if(isParentPage||!ids.includes(id)||!['game','video'].includes(nextMode))return;
   const current=model.profiles[id];
   if(!current||isPlayPaused(current))return toast('切り替える前に一時停止を解除してください。');
-  if(nextMode==='video'&&videoCycleRemaining(current)<=0)return toast('この連続利用の動画枠は終了です。最後にゲームを終了し、休憩してから動画を見てください。');
+  if(nextMode==='video'&&videoDayRemaining(current)<=0)return toast('今日の動画時間を使い切りました。明日また見よう。');
   if(nextMode==='video'&&!current.activeStart || nextMode==='game'&&!videoStartedMillis(current))return;
   if(!confirm(playerLabel(id)+'：'+(nextMode==='video'?'ゲームから動画':'動画からゲーム')+'に切り替えますか？\n切替では休憩は発生せず、最後にまとめて休みます。'))return;
   await runLocked(async()=>{
-    const ref=refProfile(id),sidRef=dbApi.doc(sessionsRef());
+    const ref=refProfile(id),sidRef=dbApi.doc(sessionsRef()),baseline=await readVideoDayBaseline(id);
     const ended=await dbApi.runTransaction(db,async tx=>{
       const [profileSnap,settingsSnap]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
       if(!profileSnap.exists())throw Error('子どもの記録がありません。');
       const p=profileSnap.data();
       if(isPlayPaused(p))throw Error('先に一時停止を解除してください。');
       if(nextMode==='video'&&!p.activeStart||nextMode==='game'&&!videoStartedMillis(p))throw Error('切替元の利用記録がありません。');
-      if(nextMode==='video'&&videoCycleRemaining(p,Number(settingsSnap.data()?.videoLimitMinutes)||30)<=0)throw Error('この連続利用の動画枠は終了です。ゲーム終了後に休憩してください。');
-      const end=Date.now(),start=nextMode==='video'?p.activeStart:videoStartedMillis(p);
+      const end=Date.now(),prior=baselineAt(baseline,end),configured=dailyVideoLimit(settingsSnap.data());
+      if(nextMode==='video'&&videoDayRemaining(p,end,configured,prior)<=0)throw Error('今日の動画時間を使い切りました。明日また見よう。');
+      const start=nextMode==='video'?p.activeStart:videoStartedMillis(p);
       const pauseCount=Number(p.pauseCount)||0,pauseMs=totalPausedMillis(p,end),duration=activeElapsed(p,start,end);
       if(duration<1000||cycleUsedMs(p)+duration>7*DAY)throw Error('利用区間が1秒未満、または7日を超えています。');
       const fromMode=nextMode==='video'?'game':'video';
@@ -2071,12 +2090,11 @@ async function switchUseMode(id,nextMode){
         cycleVideoUsedMs:nextVideoUseMs(cycleVideoUsedMs(p),duration,nextMode==='game'),lastSwitchSessionId:sidRef.id,
         pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,updatedAt:dbApi.serverTimestamp()};
       if(nextMode==='video'){
-        const configured=Number(settingsSnap.data()?.videoLimitMinutes)||30;
-        if(!Number.isInteger(configured)||configured<1||configured>240)throw Error('動画設定が正しくありません。');
         Object.assign(update,{activeStart:0,deviceId:null,startedAt:null,endedAt:null,
-          videoStartedAt:dbApi.serverTimestamp(),videoDurationMinutes:configured});
+          videoStartedAt:dbApi.serverTimestamp(),videoDurationMinutes:configured,
+          dailyVideoUsage:dailyVideoUsageAfter(p,end,0,prior),videoDailyPause:videoDailyPauseReset()});
       }else{
-        Object.assign(update,{videoStartedAt:null,videoDurationMinutes:0,activeStart:end,
+        Object.assign(update,{videoStartedAt:null,videoDurationMinutes:0,dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,duration),prior),activeStart:end,
           deviceId:'sw1',startedAt:dbApi.serverTimestamp(),endedAt:null});
       }
       tx.update(ref,update);
@@ -2093,7 +2111,7 @@ async function switchUseMode(id,nextMode){
 
 async function stopVideo(id){return runLocked(async()=>{
   if(!ids.includes(id))throw Error('対象の子どもが不正です。');
-  const ref=refProfile(id),sidRef=dbApi.doc(sessionsRef());
+  const ref=refProfile(id),sidRef=dbApi.doc(sessionsRef()),baseline=await readVideoDayBaseline(id);
   const duration=await dbApi.runTransaction(db,async tx=>{
     const snap=await tx.get(ref);if(!snap.exists())throw Error('子どものデータが見つかりません。');
     const p=snap.data(),start=videoStartedMillis(p),end=Date.now();
@@ -2105,6 +2123,7 @@ async function stopVideo(id){return runLocked(async()=>{
     // 既存の休憩が残る特殊なケースでも、待ち時間を短くしない。
     const special=specialSession(p),total=specialTotalMs(p,dur),until=special?specialRestUntil(p,end,dur):Math.max(Number(p.restUntil)||0,end+dur);
     tx.update(ref,{videoStartedAt:null,videoDurationMinutes:0,endedAt:null,
+      dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,dur),baselineAt(baseline,end)),
       restStart:end,restUntil:until,lastDuration:total,lastSessionId:sidRef.id,
       cycleVideoUsedMs:0,...(special?{cycleUsedMs:0,...closeExceptionChange(p)}:{}),
       // Normalize even an old session where pauseCount=0 but pauseTotalMs was stale.
@@ -2143,8 +2162,8 @@ function renderPlayers(now=Date.now()){
     const progress=st==='resting'?Math.min(100,Math.max(0,eligibleElapsed(restStart,now,manualControlling && restStart < (pausePolicy()?.enabledAt||0) ? null : pausePolicy(),nightResumeMillis(p),Number(p.nightResumeWindowEnd)||0)/restDuration*100)):100;
     const actionText=st==='resting'&&exceptionOffer(p,now)?'🎟️ とくべつに あそぶ':junior?(st==='playing'?'🛑 ゲームを やめたよ':st==='watching'?'📺 どうがを みているよ':st==='resting'?'💤 いまは おやすみ':'▶️ ゲームを はじめる'):(st==='playing'?'🛑 ゲームをおわる':st==='watching'?'🎬 動画を視聴中':st==='resting'?'💤 おやすみ中':'▶️ ゲームをはじめる');
     const actions=isParentPage?'':`<button class="action ${st==='playing'?'stop':''}" data-action="${st==='playing'?'end':'start'}" data-child="${id}" ${(st==='resting'&&!exceptionOffer(p,now))||st==='watching'||busy||!canOperate()?'disabled':''}>${actionText}</button>`;
-    const videoQuotaReached=videoCycleRemaining(p)<=0;
-    const modeSwitch=!isParentPage&&st==='playing'&&!paused?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">動画の時間を使い切ったよ。ゲームを終了して、休憩が終わってから見よう。</p>':''}`:'';
+    const videoQuotaReached=videoDayRemaining(p,now)<=0;
+    const modeSwitch=!isParentPage&&st==='playing'&&!paused?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':''}`:'';
     const pauseAction=!isParentPage&&st==='playing'?`<button class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()?'disabled':''}>${paused?'▶️ ゲームを再開':'⏸️ ゲームを一時停止'}</button>`:'';
     const pausedNote=paused?`<div class="play-paused-note" role="status">一時停止中：この時間はゲーム・動画の利用時間に含まれません。必ず実機も止めてください。</div>`:'';
     const recordTime=p.manualRestSetAt?.toMillis?.()||0;
@@ -2420,7 +2439,7 @@ function playerLayoutSignature(now=Date.now()){
   if(!model.ready)return '';
   return JSON.stringify({online:canOperate(),busy,day:rewardDayIndex(now),kids:ids.map(id=>{
     const p=model.profiles[id]||{};
-    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,
+    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,videoDayRemaining(p,now)<=0,dailyVideoLimit(model.settings),p.dailyVideoUsage?.day,p.dailyVideoUsage?.usedMs,p.videoDailyPause?.usedMs,
       p.restUntil,p.restStart,p.lastDuration,p.manualRestUntil,p.manualRestMinutes,
       p.lastSessionId,p.rewardLastDayIndex,p.rewardBlockedSessionId,p.rewardLastSessionId,
       p.rewardSuspendedUntil,stampMillis(p.updatedAt),
@@ -2455,6 +2474,7 @@ function updatePlayerTimes(now=Date.now()){
       }
       prog.style.width=progress.toFixed(1)+'%';
     }
+    const daily=card.querySelector('[data-video-daily]');if(daily)daily.textContent='今日の残り '+hms(videoDayRemaining(p,now))+'／'+dailyVideoLimit(model.settings)+'分';
     const video=card.querySelector('.video-countdown');
     if(video){const remaining=Math.max(0,videoDueMillis(p,now)-now);video.textContent=isPlayPaused(p)?`一時停止中・残り ${hms(remaining)}`:remaining>0?`あと ${hms(remaining)}`:'時間になったよ！';}
     const undo=card.querySelector('button.undo-action');
@@ -2986,7 +3006,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
   const genders=ids.map(id=>$('gender-'+id).value);
   if(!names.every(Boolean))throw Error('名前を入力してください');
   const videoLimitMinutes=Number($('video-limit').value);
-  if(!Number.isInteger(videoLimitMinutes)||videoLimitMinutes<1||videoLimitMinutes>240)throw Error('動画のお知らせ時間は1〜240分で設定してください。');
+  if(!Number.isInteger(videoLimitMinutes)||videoLimitMinutes<1||videoLimitMinutes>240)throw Error('1日の動画上限は1〜240分で設定してください。');
   if(!births.every(validBirthDate))throw Error('生年月日を正しく入力してください（未来の日付は登録できません）。');
   if(!genders.every(g=>['female','male','neutral'].includes(g)))throw Error('性別を選択してください。');
  const enabled=$('night-enabled').checked,start=$('night-start').value,end=$('night-end').value;
@@ -2996,7 +3016,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
   const changed=oldPause.enabled!==enabled||oldPause.start!==start||oldPause.end!==end;
   const nightPause={enabled,start,end,startMinutes:a,endMinutes:z,enabledAt:enabled?(changed?Date.now():(oldPause.enabledAt||Date.now())):0};
   const oldDesc=`夜間 ${oldPause.enabled?'ON':'OFF'} ${oldPause.start||'22:00'}〜${oldPause.end||'07:00'}`;
-  const newDesc=`夜間 ${enabled?'ON':'OFF'} ${start}〜${end}／動画タイマー${videoLimitMinutes}分`;
+  const newDesc=`夜間 ${enabled?'ON':'OFF'} ${start}〜${end}／1日の動画上限${videoLimitMinutes}分`;
   const b=dbApi.writeBatch(db);
   ids.forEach((id,i)=>b.update(refProfile(id),{name:names[i].slice(0,12),birthDate:births[i],gender:genders[i],updatedAt:dbApi.serverTimestamp()}));
   b.set(refSettings(),{videoLimitMinutes,nightPause,updatedAt:dbApi.serverTimestamp()},{merge:true});
@@ -3071,7 +3091,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.31.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.32.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});

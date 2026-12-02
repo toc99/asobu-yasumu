@@ -1,3 +1,4 @@
+import {dailyVideoUsageAfter,dailyVideoContribution,videoDailyPauseReset,videoDayIndex} from '../video-cycle-policy.js';
 import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -34,13 +35,14 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
   async function switchGameToVideo(h,usedVideoMs){
     const t=Date.now(),start=t-5*MIN;
     await seed(h,{activeStart:start,deviceId:'sw1',startedAt:Timestamp.fromMillis(start),
-      cycleUsedMs:usedVideoMs,cycleVideoUsedMs:usedVideoMs});
+      cycleUsedMs:usedVideoMs,cycleVideoUsedMs:usedVideoMs,dailyVideoUsage:{day:videoDayIndex(t),usedMs:usedVideoMs}});
     const db=kid.firestore(),ref=doc(db,'households',h,'profiles','older'),sid='switch-game-video';
     return runTransaction(db,async tx=>{
       const snap=await tx.get(ref),p=snap.data(),end=Date.now(),duration=end-p.activeStart;
       tx.update(ref,{
         activeStart:0,deviceId:null,startedAt:null,endedAt:null,
         videoStartedAt:serverTimestamp(),videoDurationMinutes:30,
+        dailyVideoUsage:dailyVideoUsageAfter(p,end),videoDailyPause:videoDailyPauseReset(),
         pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,
         cycleUsedMs:p.cycleUsedMs+duration,cycleVideoUsedMs:usedVideoMs,
         lastSwitchSessionId:sid,updatedAt:serverTimestamp()
@@ -71,6 +73,7 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
       const snap=await tx.get(ref),p=snap.data(),start=p.videoStartedAt.toMillis(),end=Date.now(),duration=end-start;
       tx.update(ref,{
         videoStartedAt:null,videoDurationMinutes:0,activeStart:end,deviceId:'sw1',
+        dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,duration)),
         startedAt:serverTimestamp(),endedAt:null,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,
         cycleUsedMs:duration,cycleVideoUsedMs:undercount?0:duration,
         lastSwitchSessionId:sid,updatedAt:serverTimestamp()
