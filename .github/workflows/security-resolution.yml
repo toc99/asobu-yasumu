@@ -2,7 +2,7 @@ name: Security resolution candidate
 on:
   push:
     branches: [feature/security-audit-20261203]
-    paths: ['.github/workflows/security-resolution.yml']
+    paths: ['.github/workflows/security-resolution.yml', 'package.json']
 permissions:
   contents: read
 jobs:
