@@ -19,7 +19,8 @@ test('Firestore rules deployment only follows a tested main branch revision', ()
 
 test('keyless Google OIDC authentication is restricted and fail-closed before setup', () => {
   assert.match(workflow, /id-token: write/);
-  assert.match(workflow, /google-github-actions\/auth@v3/);
+  assert.match(workflow, /uses: google-github-actions\/auth@[0-9a-f]{40}(?:\s|$)/);
+  assert.doesNotMatch(workflow, /uses: google-github-actions\/auth@v\d+/);
   assert.match(workflow, /vars\.FIREBASE_WIF_PROVIDER != ''/);
   assert.match(workflow, /vars\.FIREBASE_WIF_PROVIDER == ''/);
   assert.match(workflow, /service_account: asobu-firestore-rules@toc99-41eac\.iam\.gserviceaccount\.com/);
