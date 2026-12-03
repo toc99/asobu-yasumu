@@ -13,3 +13,24 @@ google-home/.env.local
 google-home/.local/
 google-home/.venv/
 google-home/__pycache__/
+
+# Local credentials and data exports
+.env
+.env.*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+*.pem
+*.key
+*.p12
+*.pfx
+*firebase-adminsdk*.json
+*serviceAccountKey*.json
+service-account*.json
+gha-creds-*.json
+*.sqlite*
+*.db
+*.bak
+*.backup
+backup*/
+*.dump
