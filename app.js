@@ -1,18 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.33.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.33.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.33.0';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage} from './video-cycle-policy.js?v=3.33.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.33.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.33.0';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.33.0';
-import {setupFeedback} from './feedback.js?v=3.33.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.33.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.33.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.34.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.34.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.34.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage} from './video-cycle-policy.js?v=3.34.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.34.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.34.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.34.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.34.0';
+import {setupFeedback} from './feedback.js?v=3.34.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.34.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.34.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.33.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.34.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -32,7 +33,7 @@ const dayStart = t => {const d=new Date(t);d.setHours(0,0,0,0);return d.getTime(
 const addDays = (t,n) => {const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime();};
 const dateInput = t => {const d=new Date(t);return `${dateKey(t)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
 const overlap = (s,e,a,b) => Math.max(0, Math.min(e,b)-Math.max(s,a));
-const defaultSettings = () => ({devices:{sw1:'Switch',sw2:'Switch2'},reminderMinutes:60,videoLimitMinutes:30,nightPause:{enabled:false,start:'22:00',end:'07:00',startMinutes:1320,endMinutes:420,enabledAt:0}});
+const defaultSettings = () => ({devices:{sw1:'Switch',sw2:'Switch2'},reminderMinutes:60,videoLimitMinutes:30,allowKidPokedexLinks:false,nightPause:{enabled:false,start:'22:00',end:'07:00',startMinutes:1320,endMinutes:420,enabledAt:0}});
 const playerBase = (id) => ({name:id==='older'?'子ども1':'子ども2',birthDate:'',gender:'neutral',activeStart:0,deviceId:null,startedAt:null,endedAt:null,restStart:0,restUntil:0,manualRestUntil:0,manualRestMinutes:0,manualRestSetAt:null,manualRestSetBy:'',manualRestSetRole:'',lastDuration:0,lastSessionId:'',nightResumeAt:null,nightResumeWindowEnd:0,videoStartedAt:null,videoDurationMinutes:0,updatedAt:null});
 const model = {profiles:{},settings:defaultSettings(),sessions:[],presence:null,fromCache:true,ready:false,receivedAt:0,historyExtra:null,profilesServerConfirmed:false,settingsServerConfirmed:false,auditLogs:[],retroReports:[],retroReportsLoaded:false,retroReportsServerConfirmed:false,reportSessions:[],reportLoaded:false,reportFromCache:true,reportTruncated:false,rewards:[],rewardsLoaded:false,rewardsServerConfirmed:false,activityRequests:[],activityLoaded:false,activityServerConfirmed:false,bonusGrants:[],bonusLoaded:false,bonusServerConfirmed:false,pokemonReleaseEvents:[],pokemonReleaseLoaded:false,pokemonReleaseServerConfirmed:false,pokemonInventories:{older:null,younger:null},inventoryLoaded:{older:false,younger:false},inventoryError:{older:'',younger:''}};
 let firebase, authApi, dbApi, auth, db, uid, role, paths, cleanups=[], busy=false, pendingStart=null, pendingEnd=null, editingId=null, lastSettingsHash='', historiesLastLoaded=0;
@@ -814,7 +815,7 @@ async function evolveBuddy(id,no){
     if(dlg){
       $('buddy-evolution-from').textContent=pokemonName(ev.from);
       $('buddy-evolution-to').textContent=pokemonName(ev.to);
-      $('buddy-evolution-link').href=officialPokedexUrl(ev.to);
+      updatePokedexDialogLink('buddy-evolution-link',ev.to);
       if(!dlg.open)dlg.showModal();
     }else toast(pokemonName(ev.from)+'が'+pokemonName(ev.to)+'に進化した！');
   });
@@ -1297,6 +1298,28 @@ function acknowledgeRelease(){
   showReleaseNotice();
 }
 
+// Child navigation is fail-closed until the latest parent setting is confirmed.
+function officialPokedexAllowed(){
+  return canOpenOfficialPokedex({isParent:isParentPage,authenticated:!!uid,confirmed:model.settingsServerConfirmed,online:navigator.onLine,enabled:model.settings.allowKidPokedexLinks});
+}
+function updatePokedexDialogLink(id,no){
+  const link=$(id);if(!link)return;
+  if(Number.isInteger(no)&&no>=1&&no<=POKEDEX_TOTAL)link.dataset.pokemonNo=String(no);
+  const number=Number(link.dataset.pokemonNo);
+  const allowed=officialPokedexAllowed()&&Number.isInteger(number)&&number>=1&&number<=POKEDEX_TOTAL;
+  link.hidden=!allowed;
+  if(allowed)link.href=officialPokedexUrl(number);
+  else link.removeAttribute('href');
+}
+let lastPokedexLinkAccess=null;
+function syncPokedexLinkAccess(){
+  const allowed=officialPokedexAllowed();
+  if(allowed===lastPokedexLinkAccess)return;
+  lastPokedexLinkAccess=allowed;
+  updatePokedexDialogLink('pokemon-result-link');
+  updatePokedexDialogLink('buddy-evolution-link');
+  if(model.ready){renderPokedex();renderEffortCalendar();}
+}
 function renderPokedex(){
   const target=$('pokedex-grid');if(!target)return;
   const select=$('pokedex-child'),filter=$('pokedex-filter');
@@ -1315,20 +1338,25 @@ function renderPokedex(){
     ? `${GENERATIONS[genIndex].name}まで解放中（No.001〜${max}）。次の${next.name}まであと${Math.max(0,next.needed-registeredCount)}種類`
     : '第9世代まで解放中！ 全1,025匹を目指そう';
   const currentFilter=filter.value;
-  const entries=[];
+  const entries=[],linksAllowed=officialPokedexAllowed();
   // 初期描画負荷を抑えるため、全件表示でも現在解放中の番号まで。
   for(let no=1;no<=max;no++){
     const count=map.get(no)||0,seen=registered.has(no);
     if(currentFilter==='owned'&&!count)continue;
     if(currentFilter==='seen'&&!seen)continue;
     const name=pokemonName(no),label=`No.${String(no).padStart(4,'0')}`;
-    if(count)entries.push(`<a class="pokedex-entry caught" href="${officialPokedexUrl(no)}" target="_blank" rel="noopener noreferrer" aria-label="${safe(name)}：所持中"><span class="pokedex-number">${label}</span><span class="pokedex-mark">★</span><strong>${safe(name)}</strong><small>所持中・公式ずかん</small></a>`);
-    else if(seen)entries.push(`<a class="pokedex-entry registered" href="${officialPokedexUrl(no)}" target="_blank" rel="noopener noreferrer" aria-label="${safe(name)}：登録済み"><span class="pokedex-number">${label}</span><span class="pokedex-mark">✓</span><strong>${safe(name)}</strong><small>登録済み・現在未所持</small></a>`);
+    if(count||seen){
+      const tag=linksAllowed?'a':'div';
+      const attrs=linksAllowed?` data-pokedex-link href="${officialPokedexUrl(no)}" target="_blank" rel="noopener noreferrer"`:'';
+      const state=count?'所持中':'登録済み';
+      entries.push(`<${tag} class="pokedex-entry ${count?'caught':'registered'}"${attrs} aria-label="${safe(name)}：${state}"><span class="pokedex-number">${label}</span><span class="pokedex-mark">${count?'★':'✓'}</span><strong>${safe(name)}</strong><small>${count?(linksAllowed?'所持中・公式ずかん':'所持中'):'登録済み・現在未所持'}</small></${tag}>`);
+    }
     else entries.push(`<div class="pokedex-entry locked" aria-label="${label} 未発見"><span class="pokedex-number">${label}</span><span class="pokedex-mark">？</span><strong>？？？</strong><small>まだ見つけていない</small></div>`);
   }
   target.innerHTML=entries.join('')||'<p class="empty">まだポケモンをゲットしていません。ゲームの休憩や今日のチャレンジでゲットしよう！</p>';
   renderProvisionalPokedex(id);
   $('pokedex-note').textContent=(model.rewardsServerConfirmed?'図鑑データはクラウドで同期しています。':'オフラインまたは同期確認中のため、獲得操作は停止しています。')
+    +(!isParentPage&&!linksAllowed?' 公式ずかんへのリンクは利用できません。':'')
     +' 新しいポケモンの日本語名は外部データから読み込むため、通信環境によっては番号のみ表示されます。';
 }
 function renderProvisionalPokedex(id){
@@ -1345,7 +1373,7 @@ function announcePokemon(id,number){
   $('pokemon-result-title').textContent=`${playerLabel(id)}、新しいポケモンをゲット！`;
   $('pokemon-result-name').textContent=pokemonName(number);
   $('pokemon-result-number').textContent=`全国図鑑 No.${String(number).padStart(4,'0')}`;
-  $('pokemon-result-link').href=officialPokedexUrl(number);
+  updatePokedexDialogLink('pokemon-result-link',number);
   if(!dialog.open)dialog.showModal();
 }
 async function claimPokemon(id,gameDay,sessionId){
@@ -1529,7 +1557,7 @@ function renderEffortCalendar(){
       const no=activityIsXpOnly(r)?0:r.status==='pending'?Number(r.candidateNo):r.status==='approved'?assigned?.get(`activity_${r.requestId}`):null;
       if(Number.isInteger(no)&&no>=1&&no<=POKEDEX_TOTAL){
         const name=`${safe(pokemonName(no))}（No.${String(no).padStart(4,'0')}）`;
-        pokemon=r.status==='approved'?`<a href="${officialPokedexUrl(no)}" target="_blank" rel="noopener noreferrer">${name}を公式ずかんで見る</a>`:`<span>仮ゲット：${name}</span>`;
+        pokemon=r.status==='approved'?(officialPokedexAllowed()?`<a data-pokedex-link href="${officialPokedexUrl(no)}" target="_blank" rel="noopener noreferrer">${name}を公式ずかんで見る</a>`:`<span>${name}</span>`):`<span>仮ゲット：${name}</span>`;
       }
       if(activityIsXpOnly(r)&&r.status!=='rejected')pokemon='<span>🌱 相棒 +'+activityXpAmount(r)+' XP（くじなし）</span>';
       return `<div class="effort-detail-row"><span><strong>${safe(activityKindLabel(r.activityKind))}</strong>${pokemon?`<small>${pokemon}</small>`:''}</span><span class="effort-status ${statusClass}">${label}${r.status!=='pending'?' · '+safe(parentName(r.reviewedBy,stampMillis(r.reviewedAt))):''}</span></div>`;
@@ -2486,7 +2514,7 @@ function updatePlayerTimes(now=Date.now()){
 function render(now=Date.now()){
   // Timer labels update each second. Big cards and hidden panes are not reconstructed unnecessarily.
   if(isParentPage&&Math.floor(now/1000)%30===0)renderHonestyAdmin();
-  renderNightPolicy();renderSync();if(!model.ready)return;
+  syncPokedexLinkAccess();renderNightPolicy();renderSync();if(!model.ready)return;
   // JSTの日付変更時にチャレンジの当日申請ボタンを更新する。
   const currentActivityDay=rewardDayIndex(now);
   if(lastActivityDayIndex!==currentActivityDay){lastActivityDayIndex=currentActivityDay;renderActivities();}
@@ -2547,6 +2575,7 @@ function setSettingsForm(){if(!isParentPage)return;const hash=JSON.stringify({pr
     $('birth-'+id).max=dateKey(Date.now());
   }
   $('video-limit').value=String(model.settings.videoLimitMinutes||30);
+  $('allow-kid-pokedex-links').checked=model.settings.allowKidPokedexLinks===true;
   const policy=model.settings.nightPause||defaultSettings().nightPause;
   $('night-enabled').checked=policy.enabled===true;
   $('night-start').value=policy.start||'22:00';$('night-end').value=policy.end||'07:00';
@@ -3006,6 +3035,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
   const genders=ids.map(id=>$('gender-'+id).value);
   if(!names.every(Boolean))throw Error('名前を入力してください');
   const videoLimitMinutes=Number($('video-limit').value);
+  const allowKidPokedexLinks=$('allow-kid-pokedex-links').checked;
   if(!Number.isInteger(videoLimitMinutes)||videoLimitMinutes<1||videoLimitMinutes>240)throw Error('1日の動画上限は1〜240分で設定してください。');
   if(!births.every(validBirthDate))throw Error('生年月日を正しく入力してください（未来の日付は登録できません）。');
   if(!genders.every(g=>['female','male','neutral'].includes(g)))throw Error('性別を選択してください。');
@@ -3015,11 +3045,11 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
   const oldPause=model.settings.nightPause||defaultSettings().nightPause;
   const changed=oldPause.enabled!==enabled||oldPause.start!==start||oldPause.end!==end;
   const nightPause={enabled,start,end,startMinutes:a,endMinutes:z,enabledAt:enabled?(changed?Date.now():(oldPause.enabledAt||Date.now())):0};
-  const oldDesc=`夜間 ${oldPause.enabled?'ON':'OFF'} ${oldPause.start||'22:00'}〜${oldPause.end||'07:00'}`;
-  const newDesc=`夜間 ${enabled?'ON':'OFF'} ${start}〜${end}／1日の動画上限${videoLimitMinutes}分`;
+  const oldDesc=`夜間 ${oldPause.enabled?'ON':'OFF'} ${oldPause.start||'22:00'}〜${oldPause.end||'07:00'}／公式図鑑リンク${model.settings.allowKidPokedexLinks===true?'ON':'OFF'}`;
+  const newDesc=`夜間 ${enabled?'ON':'OFF'} ${start}〜${end}／1日の動画上限${videoLimitMinutes}分／公式図鑑リンク${allowKidPokedexLinks?'ON':'OFF'}`;
   const b=dbApi.writeBatch(db);
   ids.forEach((id,i)=>b.update(refProfile(id),{name:names[i].slice(0,12),birthDate:births[i],gender:genders[i],updatedAt:dbApi.serverTimestamp()}));
-  b.set(refSettings(),{videoLimitMinutes,nightPause,updatedAt:dbApi.serverTimestamp()},{merge:true});
+  b.set(refSettings(),{videoLimitMinutes,nightPause,allowKidPokedexLinks,updatedAt:dbApi.serverTimestamp()},{merge:true});
   appendAudit(b,'settings_update','all',oldDesc,newDesc);
   await b.commit();toast('設定を保存しました');
  });}
@@ -3091,7 +3121,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.33.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.34.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
@@ -3106,6 +3136,10 @@ function initUiEvents(){
    $('notify-permission')?.addEventListener('click',async()=>{try{const permission=await Notification.requestPermission();updateNotifyHelp();toast(permission==='granted'?'通知を許可しました。':'システム通知は許可されていません。');}catch(e){updateNotifyHelp();toast('この環境ではシステム通知を利用できません。');}});
    initNotifySettings();
  }
+ // Check permission again at navigation time, even before a scheduled redraw.
+ const guardPokedexNavigation=e=>{if(e.target?.closest?.('[data-pokedex-link]')&&!officialPokedexAllowed()){e.preventDefault();e.stopImmediatePropagation();syncPokedexLinkAccess();}};
+ document.addEventListener('click',guardPokedexNavigation,true);
+ document.addEventListener('auxclick',guardPokedexNavigation,true);
  document.addEventListener('click',e=>{
    for(const id of ['parent-settings-menu','parent-actions-menu']){const menu=$(id);if(menu?.open&&!menu.contains(e.target))menu.open=false;}
    const btn=e.target.closest('button');if(!btn)return;
