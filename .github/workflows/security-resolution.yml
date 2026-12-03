@@ -1,0 +1,35 @@
+name: Security resolution candidate
+on:
+  push:
+    branches: [feature/security-audit-20261203]
+    paths: ['.github/workflows/security-resolution.yml']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ["."]
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate candidate without executing package scripts or forcing major upgrades
+        run: |
+          if [ -f package-lock.json ]; then cp package-lock.json "$RUNNER_TEMP/before.json"; else echo '{}' > "$RUNNER_TEMP/before.json"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund; fi
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+          node -e 'const fs=require("fs"),a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/before.json")),b=JSON.parse(fs.readFileSync("package-lock.json"));const meta={...b};delete meta.packages; const changed=Object.entries(b.packages||{}).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(a.packages?.[k]));const removed=Object.keys(a.packages||{}).filter(k=>!(k in b.packages));const data=JSON.stringify({meta,changed,removed});for(let i=0;i<data.length;i+=6000) console.log("LOCKPATCH "+JSON.stringify(data.slice(i,i+6000)));console.log("LOCKPATCH_END "+data.length)'
+      - name: Runtime audit candidate
+        run: npm audit --omit=dev --audit-level=high
+      - name: Full audit candidate
+        if: always()
+        run: npm audit --audit-level=high
