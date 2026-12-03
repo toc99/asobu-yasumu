@@ -4,6 +4,8 @@ on:
     branches: [feature/security-audit-20261203]
   pull_request:
     paths: ['**/package.json', '**/package-lock.json', '**/requirements.txt', '.github/workflows/security-audit.yml']
+  schedule:
+    - cron: '57 20 * * 0' # Monday morning JST
   workflow_dispatch:
 permissions:
   contents: read
