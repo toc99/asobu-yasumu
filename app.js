@@ -1,17 +1,18 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.32.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.32.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.32.0';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage} from './video-cycle-policy.js?v=3.32.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.32.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.32.0';
-import {setupFeedback} from './feedback.js?v=3.32.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.32.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.32.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.33.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.33.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.33.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage} from './video-cycle-policy.js?v=3.33.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.33.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.33.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.33.0';
+import {setupFeedback} from './feedback.js?v=3.33.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.33.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.33.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.32.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.33.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -203,7 +204,7 @@ function appendAudit(writer,action,childId,before,after,sessionId=''){
   writer.set(auditRef(),{action,childId,actorUid:uid,actorRole:role,createdAt:dbApi.serverTimestamp(),
     before:truncate(before),after:truncate(after),sessionId:sessionId||''});
 }
-const AUDIT_ACTIONS={play_pause:'ゲーム・動画の一時停止',play_resume:'ゲーム・動画の再開',pokemon_release:'ポケモンを3匹逃がす',start_backdated:'開始忘れを遡及入力',start_corrected:'ゲーム開始時刻の訂正',start:'ゲーム開始',end:'ゲーム終了',undo_start:'開始取り消し',undo_end:'終了取り消し',
+const AUDIT_ACTIONS={play_pause:'ゲーム・動画の一時停止',play_resume:'ゲーム・動画の再開',pokemon_release:'ポケモンを逃がす',start_backdated:'開始忘れを遡及入力',start_corrected:'ゲーム開始時刻の訂正',start:'ゲーム開始',end:'ゲーム終了',undo_start:'開始取り消し',undo_end:'終了取り消し',
   manual_set:'手動待ち時間の設定',manual_clear:'手動待ち時間の解除',rest_override:'保護者による残り休憩の短縮',activity_request:'報酬申請',activity_approve:'報酬承認',activity_reject:'報酬却下',night_resume:'夜間の前倒し再開',forgotten_end:'終了忘れ修正',
   rest_exception_grant:'休憩中の特例許可',rest_exception_cancel:'未使用の特例取消',mode_switch:'ゲーム・動画の切替',history_edit:'履歴修正',settings_update:'保護者設定の変更',family_init:'家族の初期化',video_start:'動画視聴開始',video_stop:'動画視聴終了',pokemon_claim:'ポケモンをゲット',cheat_confirm:'ズル確認・休憩修正',cheat_honest:'正直な申告・休憩修正',cheat_restore:'誤判定の解除'};
 function renderAudit(){const node=$('audit-list');if(!node)return;
@@ -1089,7 +1090,7 @@ async function applyRetroPenalty(id){
   const choices=releaseCandidatesFor(id);
   if(!choices.length)return toast('現在の所持ポケモンがありません。今回は免除を選択してください。');
   if(!confirm(playerLabel(id)+'について30日以内の指摘3件を確認しましたか？\nランダムで所持ポケモンを1匹逃がします。元に戻せません。実行しますか？'))return;
-  const choice=chooseThreeRandom(choices)[0];
+  const choice=chooseRandomPokemon(choices,1)[0];
   const eventRef=dbApi.doc(dbApi.collection(db,'households',householdId,'pokemonReleases'));
   const rewardRef=dbApi.doc(db,'households',householdId,'rewards',choice.rewardId);
   await runLocked(async()=>{
@@ -1130,7 +1131,7 @@ async function applyRetroPenalty(id){
   });
 }
 
-/* v3.13: release three captured Pokemon without deleting historic claims. */
+/* Manual release of 1–5 captured Pokemon without deleting historic claims. */
 const releaseSeenFallback=new Set();
 let pokemonReleasePending=null;
 function releaseCandidatesFor(id){
@@ -1146,15 +1147,6 @@ function releaseCandidatesFor(id){
     rewardId:claimIdOf(c),no:assigned.get(claimIdOf(c))
   })).filter(c=>Number.isInteger(c.no)&&c.no>0&&c.no<=POKEDEX_TOTAL);
 }
-function chooseThreeRandom(items){
-  const pool=[...items];
-  for(let i=pool.length-1;i>0;i--){
-    const random=new Uint32Array(1);crypto.getRandomValues(random);
-    const j=random[0]%(i+1);
-    [pool[i],pool[j]]=[pool[j],pool[i]];
-  }
-  return pool.slice(0,3);
-}
 function legacyRecoveryCandidatesFor(id,state=model.pokemonInventories[id]){
   // A Pokémon deliberately released after an old-data repair must not be resurrected.
   const released=rewardClaims(id).filter(r=>r.kind==='evolution_restore'
@@ -1167,13 +1159,19 @@ function renderReleaseAdmin(){
   const statusNode=$('pokemon-inventory-status');
   if(statusNode){const errors=ids.map(id=>model.inventoryError[id]).filter(Boolean);
     statusNode.textContent=errors.length?errors.join(' ／ '):ids.every(inventoryReady)?'重複防止管理は有効です。':'重複防止データを確認中です。保護者画面で初回移行します。';}
+  const previousCounts=new Map([...root.querySelectorAll('[data-pokemon-release-count]')].map(el=>[el.dataset.pokemonReleaseCount,Number(el.value)]));
   root.innerHTML=displayIds().map(id=>{
     const count=releaseCandidatesFor(id).length;
+    const options=releaseCountOptions(count);
+    const selected=options.includes(previousCounts.get(id))?previousCounts.get(id):1;
     const recoveries=legacyRecoveryCandidatesFor(id);
     const recoveryDisabled=busy||!inventoryReady(id)||!model.rewardsServerConfirmed||!canOperate();
     const disabled=count===0||busy||!inventoryReady(id)||!model.rewardsServerConfirmed||!model.pokemonReleaseServerConfirmed||!canOperate();
     return '<div class="pokemon-release-person"><div><strong>'+safe(playerLabel(id))+'</strong><small>いま持っている：'+count+'匹</small></div>'+
-      '<button type="button" class="btn outline" data-pokemon-release="'+id+'" '+(disabled?'disabled':'')+'>3匹逃がす</button>'+
+      '<div class="pokemon-release-controls"><label for="pokemon-release-count-'+id+'">逃がす匹数</label>'+
+      '<select id="pokemon-release-count-'+id+'" data-pokemon-release-count="'+id+'" aria-label="'+safe(playerLabel(id))+'の逃がす匹数" '+(disabled?'disabled':'')+'>'+
+      [1,2,3,4,5].map(n=>'<option value="'+n+'" '+(n===selected?'selected ':'')+(!options.includes(n)?'disabled':'')+'>'+n+'匹</option>').join('')+'</select>'+
+      '<button type="button" class="btn outline" data-pokemon-release="'+id+'" '+(disabled?'disabled':'')+'>逃がす</button></div>'+
       (recoveries.length?'<button type="button" class="btn outline" data-evolution-recover="'+id+'" '+(recoveryDisabled?'disabled':'')+'>旧進化元 '+recoveries.length+'匹を復元</button>':'')+'</div>';
   }).join('');
 }
@@ -1208,14 +1206,15 @@ async function recoverLegacyEvolution(id){
     toast(playerLabel(id)+'の旧進化元を '+restored+'匹復元しました。');
   });
 }
-async function releaseThreePokemon(id){
+async function releasePokemon(id,requestedCount){
   if(!isParentPage||!ids.includes(id)||!canOperate()||!model.rewardsServerConfirmed||!model.pokemonReleaseServerConfirmed)return;
   const choices=releaseCandidatesFor(id);
   if(!inventoryReady(id))return toast('ポケモン管理情報を確認中です。');
   if(!choices.length)return toast('所持ポケモンがありません。');
-  if(!confirm(playerLabel(id)+'のポケモンを'+Math.min(3,choices.length)+'匹逃がします。\n所持が3匹未満の場合は全て対象です。\n図鑑と相棒にも反映され、元には戻せません。実行しますか？'))return;
+  if(!releaseCountOptions(choices.length).includes(requestedCount))return toast('所持数の範囲で1〜5匹を選択してください。');
+  if(!confirm(playerLabel(id)+'のポケモンをランダムで'+requestedCount+'匹逃がします。\n図鑑・相棒・チームにも反映され、元には戻せません。実行しますか？'))return;
   await runLocked(async()=>{
-    const selected=chooseThreeRandom(choices);
+    const selected=chooseRandomPokemon(choices,requestedCount);
     const details=selected.map(c=>({rewardId:c.rewardId,no:c.no,name:pokemonName(c.no)}));
     const eventRef=dbApi.doc(dbApi.collection(db,'households',householdId,'pokemonReleases'));
     const refList=selected.map(c=>dbApi.doc(db,'households',householdId,'rewards',c.rewardId));
@@ -1259,6 +1258,7 @@ async function releaseThreePokemon(id){
         details.map(c=>c.name).join('・')+' が逃げた',eventRef.id);
     });
     toast(playerLabel(id)+'：'+details.map(c=>c.name).join('、')+'が逃げていきました。');
+    const countInput=$('pokemon-release-count-'+id);if(countInput)countInput.value='1';
     renderReleaseAdmin();
   });
 }
@@ -3091,7 +3091,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.32.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.33.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
@@ -3137,7 +3137,7 @@ function initUiEvents(){
    if(btn.dataset.undo)undoRecent(btn.dataset.undo);
    if(btn.dataset.correct)openCorrection(btn.dataset.correct);
     if(btn.dataset.retroStart)openRetroStart(btn.dataset.retroStart);
-   if(btn.dataset.pokemonRelease)releaseThreePokemon(btn.dataset.pokemonRelease);
+   if(btn.dataset.pokemonRelease)releasePokemon(btn.dataset.pokemonRelease,Number($('pokemon-release-count-'+btn.dataset.pokemonRelease)?.value));
    if(btn.dataset.evolutionRecover)recoverLegacyEvolution(btn.dataset.evolutionRecover);
     if(btn.dataset.retroReview){const [rid,decision]=btn.dataset.retroReview.split(':');reviewRetroReport(rid,decision);}
     if(btn.dataset.retroPenalty)applyRetroPenalty(btn.dataset.retroPenalty);
