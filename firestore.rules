@@ -1372,8 +1372,8 @@ service cloud.firestore {
         && teamUnique(team,2,4) && teamUnique(team,3,4);
     }
 
-    // v3.13: ランダムで3匹を逃がす（保護者のみ）。
-    // 現在の獲得レコードの削除は禁止。3件の取消と通知イベントを同一トランザクションにする。
+    // v3.33: ランダムで1〜5匹を逃がす（保護者のみ）。
+    // 獲得レコードの削除は禁止。取消と通知イベントを同一トランザクションにする。
     function releasePath(h, rid) {
       return /databases/$(database)/documents/households/$(h)/pokemonReleases/$(rid);
     }
@@ -1423,7 +1423,7 @@ service cloud.firestore {
         && d.childId in ['older','younger']
         && d.createdBy == request.auth.uid && d.createdAt == request.time
         && d.reason in ['rules_violation','retro_three_notices']
-        && d.count is int && d.count in [1,2,3]
+        && d.count is int && d.count in [1,2,3,4,5]
         && (d.reason=='rules_violation'
           ? d.get('triggerReports',[]).size()==0
           : (d.count==1
@@ -1437,8 +1437,11 @@ service cloud.firestore {
             && retroPenaltyReportLinked(h,eventId,d.childId,d.triggerReports[2])))
         && d.rewardIds is list && d.rewardIds.size() == d.count
         && d.rewardIds[0] is string
-        && (d.count < 2 || (d.rewardIds[1] is string && d.rewardIds[0] != d.rewardIds[1]))
-        && (d.count < 3 || (d.rewardIds[2] is string && d.rewardIds[0] != d.rewardIds[2] && d.rewardIds[1] != d.rewardIds[2]))
+        && d.rewardIds.toSet().size() == d.count
+        && (d.count < 2 || d.rewardIds[1] is string)
+        && (d.count < 3 || d.rewardIds[2] is string)
+        && (d.count < 4 || d.rewardIds[3] is string)
+        && (d.count < 5 || d.rewardIds[4] is string)
         && d.pokemon is list && d.pokemon.size() == d.count
         && profile != null
         && profile.data.pokemonLastReleaseEventId == eventId
@@ -1446,7 +1449,9 @@ service cloud.firestore {
         && validInventoryMove(h,d.childId)
         && releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[0])
         && (d.count < 2 || releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[1]))
-        && (d.count < 3 || releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[2]));
+        && (d.count < 3 || releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[2]))
+        && (d.count < 4 || releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[3]))
+        && (d.count < 5 || releaseRewardIsLinked(h,eventId,d.childId,d.rewardIds[4]));
     }
 
     // Dedicated Google Home bridge identity. Not a family member; cannot write
