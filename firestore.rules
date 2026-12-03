@@ -5,7 +5,8 @@ service cloud.firestore {
       return /databases/$(database)/documents/households/$(h)/members/$(request.auth.uid);
     }
     function signedIn() { return request.auth != null; }
-    function isMember(h) { return signedIn() && exists(memberPath(h)); }
+    function hasMemberRecord(h) { return signedIn() && exists(memberPath(h)); }
+    function isMember(h) { return hasMemberRecord(h) && get(memberPath(h)).data.role in ['parent','kid']; }
     function isParent(h) { return isMember(h) && get(memberPath(h)).data.role == 'parent'; }
     function isKid(h) { return isMember(h) && get(memberPath(h)).data.role == 'kid'; }
 
@@ -1454,7 +1455,7 @@ service cloud.firestore {
       return /databases/$(database)/documents/households/$(h)/googleHome/config;
     }
     function isSpeaker(h) {
-      return signedIn() && !isMember(h) && exists(speakerConfigPath(h))
+      return signedIn() && !hasMemberRecord(h) && exists(speakerConfigPath(h))
         && get(speakerConfigPath(h)).data.bridgeUid == request.auth.uid;
     }
     function speakerTime(s) { return s is string && s.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
