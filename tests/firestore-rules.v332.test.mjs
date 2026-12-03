@@ -24,6 +24,24 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily video rule integration requ
    tx.update(ref(kid,h,id),modify({videoStartedAt:serverTimestamp(),videoDurationMinutes:s.videoLimitMinutes,pauseStartedAt:null,pauseCount:0,pauseTotalMs:0,dailyVideoUsage:dailyVideoUsageAfter(p,now),videoDailyPause:videoDailyPauseReset(),updatedAt:serverTimestamp()}));
   });
  }
+ test('unknown household roles cannot access family data or fall through to speaker identity',async()=>{
+  const h='sec04-unknown-role';
+  await seed(h);
+  await env.withSecurityRulesDisabled(async c=>{
+   const db=c.firestore();
+   await setDoc(doc(db,'households',h,'members','unknown-user'),{role:'unknown'});
+   await setDoc(doc(db,'households',h,'googleHome','config'),{bridgeUid:'unknown-user'});
+  });
+  const unknown=env.authenticatedContext('unknown-user').firestore();
+  const outside=env.authenticatedContext('outsider').firestore();
+  for(const db of [unknown,outside]){
+   await assertFails(getDoc(ref(db,h)));
+   await assertFails(getDoc(doc(db,'households',h,'settings','main')));
+   await assertFails(updateDoc(ref(db,h),{restUntil:0}));
+  }
+  await assertSucceeds(getDoc(ref(kid,h)));
+  await assertSucceeds(getDoc(ref(parent,h)));
+ });
  test('exhausted child cannot start, reset the total, or use a legacy client; sibling and increased limit work',async()=>{
   const h='v332-limit',day=videoDayIndex(Date.now());
   await seed(h,{dailyVideoUsage:{day,usedMs:30*MIN}});
