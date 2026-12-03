@@ -951,3 +951,7 @@ body[data-role="parent"] .retro-count{padding:8px}
 .pokemon-release-controls label{grid-column:1/-1;font-size:13px;color:#627187}
 .pokemon-release-controls select{min-width:0;width:100%;font-size:16px;min-height:40px}
 @media(max-width:560px){.pokemon-release-person .pokemon-release-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+
+/* External navigation is not presented when permission is off. */
+[data-pokedex-link][hidden]{display:none!important}
+div.pokedex-entry.caught,div.pokedex-entry.registered{cursor:default}
