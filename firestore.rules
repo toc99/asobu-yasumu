@@ -1131,6 +1131,73 @@ service cloud.firestore {
              && newXp.get(buddy,0) == expectedXp
              && after.data.get('bankedXp',0) == 0));
     }
+    // Child inventory writes must be linked to an authorized atomic operation.
+    function kidInventoryClaim(h,id,rid) {
+      let p = resource.data;
+      let n = request.resource.data;
+      let r = getAfter(rewardPath(h,rid)).data;
+      let k = string(r.pokemonNo);
+      return !exists(rewardPath(h,rid))
+        && r.childId == id && r.claimedBy == request.auth.uid && r.claimedAt == request.time
+        && r.kind in ['rest_completed','special_bonus','evolution']
+        && n.owned.get(k,'') == rid && p.owned.get(k,'') == ''
+        && n.owned.diff(p.owned).affectedKeys().hasOnly([k])
+        && n.reserved == p.reserved
+        && (r.kind == 'evolution' || (
+          n.seen.diff(p.seen).affectedKeys().hasOnly([k])
+          && n.seen.get(k,false) == true
+          && n.get('buddyId','') == p.get('buddyId','')
+          && n.get('evolutionLog',{}) == p.get('evolutionLog',{})
+          && ((n.get('experience',{}) == p.get('experience',{})
+               && n.get('bankedXp',0) == p.get('bankedXp',0))
+              || (r.kind == 'rest_completed' && kidInventoryGameXp(p,n)))));
+    }
+    function kidInventoryGameXp(p,n) {
+      let b = p.get('buddyId','');
+      let xp = p.get('experience',{});
+      let bank = p.get('bankedXp',0);
+      let total = xp.get(b,0) + bank + 5;
+      return (b == '' && n.get('experience',{}) == xp
+          && n.get('bankedXp',0) == (bank+5>1980?1980:bank+5))
+        || (b != '' && b in p.owned.values()
+          && n.get('experience',{}).diff(xp).affectedKeys().hasOnly([b])
+          && n.get('experience',{}).get(b,0) == (total>1980?1980:total)
+          && n.get('bankedXp',0) == 0);
+    }
+    function kidInventoryReserve(h,id,rid) {
+      let p = resource.data;
+      let n = request.resource.data;
+      let r = getAfter(activityPath(h,rid)).data;
+      let k = string(r.candidateNo);
+      return r.childId == id && r.status == 'pending'
+        && r.requestedBy == request.auth.uid && r.requestedAt == request.time
+        && r.candidateNo > 0 && n.reserved.get(k,'') == rid
+        && p.reserved.get(k,'') == '' && p.owned.get(k,'') == ''
+        && n.reserved.diff(p.reserved).affectedKeys().hasOnly([k])
+        && n.diff(p).affectedKeys().hasOnly(['reserved','version','updatedAt']);
+    }
+    function kidInventoryBuddy() {
+      let p = resource.data;
+      let n = request.resource.data;
+      let b = n.get('buddyId','');
+      let xp = p.get('experience',{});
+      let bank = p.get('bankedXp',0);
+      let total = xp.get(b,0)+bank;
+      return (b == '' || b in p.owned.values())
+        && n.diff(p).affectedKeys().hasOnly(['buddyId','experience','bankedXp','version','updatedAt'])
+        && ((n.get('experience',{}) == xp && n.get('bankedXp',0) == bank)
+          || (b != '' && bank > 0 && b != p.get('buddyId','')
+            && n.get('experience',{}).diff(xp).affectedKeys().hasOnly([b])
+            && n.get('experience',{}).get(b,0) == (total>1980?1980:total)
+            && n.get('bankedXp',0) == 0));
+    }
+    function validKidInventoryUpdate(h,id) {
+      let added = request.resource.data.owned.values().removeAll(resource.data.owned.values());
+      let reserved = request.resource.data.reserved.values().removeAll(resource.data.reserved.values());
+      return (added.size() == 1 && kidInventoryClaim(h,id,added[0]))
+        || (reserved.size() == 1 && kidInventoryReserve(h,id,reserved[0]))
+        || kidInventoryBuddy();
+    }
     function validInventoryShape(d) {
       return d.keys().hasAll(['owned','reserved','seen','version','updatedAt'])
         && d.keys().hasOnly(['owned','reserved','seen','version','updatedAt',
@@ -1906,7 +1973,8 @@ service cloud.firestore {
           && validInventoryShape(request.resource.data) && request.resource.data.version == 1;
         allow update: if isMember(h) && childId in ['older','younger']
           && validInventoryShape(request.resource.data)
-          && request.resource.data.version == resource.data.version + 1;
+          && request.resource.data.version == resource.data.version + 1
+          && (isParent(h) || validKidInventoryUpdate(h,childId));
         allow delete: if false;
       }
       match /rewards/{rewardId} {
