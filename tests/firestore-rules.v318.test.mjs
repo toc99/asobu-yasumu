@@ -2,7 +2,7 @@ import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc,runTransaction,serverTimestamp,setDoc,Timestamp,getDoc} from 'firebase/firestore';
+import {doc,runTransaction,serverTimestamp,setDoc,Timestamp,getDoc,updateDoc} from 'firebase/firestore';
 
 if(!process.env.FIRESTORE_EMULATOR_HOST){
   test('v3.18 Firestore integration requires emulators:exec',{skip:true},()=>{});
@@ -40,6 +40,21 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
         fromPokemonNo:1,catalogVersion:3,pokemonNo:2,claimedAt:serverTimestamp(),claimedBy:'kid-user'});
     });
   }
+  test('子どもの単独所持改ざん・経験値増加・予約改ざんを拒否する',async()=>{
+    const h='sec04-inventory-tamper';await seed(h);
+    const ref=doc(kid.firestore(),'households',h,'pokemonInventory','older');
+    for(const patch of [
+      {owned:{'1':'reward_original','2':'fake'}},
+      {owned:{}},
+      {experience:{reward_original:1980}},
+      {reserved:{'2':'fake'}},
+      {seen:{'1':true,'2':true}},
+      {bankedXp:1980},
+      {buddyId:'fake'}
+    ]) await assertFails(updateDoc(ref,{...patch,version:2,updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(ref,{buddyId:'',version:2,updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(ref,{buddyId:'reward_original',version:3,updatedAt:serverTimestamp()}));
+  });
   test('進化前と進化後を両方所持する更新を許可する',async()=>{
     const h='v318-evo-preserve';await seed(h);
     await assertSucceeds(evolve(h));
