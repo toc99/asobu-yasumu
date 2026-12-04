@@ -19,7 +19,7 @@ test('Firestore rules deployment only follows a tested main branch revision', ()
 
 test('keyless Google OIDC authentication is restricted and fail-closed before setup', () => {
   assert.match(workflow, /id-token: write/);
-  assert.match(workflow, /google-github-actions\/auth@v3/);
+  assert.match(workflow, /google-github-actions\/auth@[a-f0-9]{40}\b/);
   assert.match(workflow, /vars\.FIREBASE_WIF_PROVIDER != ''/);
   assert.match(workflow, /vars\.FIREBASE_WIF_PROVIDER == ''/);
   assert.match(workflow, /service_account: asobu-firestore-rules@toc99-41eac\.iam\.gserviceaccount\.com/);
@@ -36,4 +36,13 @@ test('identity can be assumed only by exact main branch deployment workflow', ()
   assert.match(setup, /refs\/heads\/main/);
   assert.match(setup, /assertion\.event_name/);
   assert.doesNotMatch(setup, /service-accounts keys create|--role="roles\/owner"/);
+});
+
+test('deployment actions and dependency installs are immutable and least privilege', () => {
+  const actions = [...workflow.matchAll(/uses:\s+[^\s@]+@([^\s#]+)/g)];
+  assert.equal(actions.length, 6);
+  for (const [, ref] of actions) assert.match(ref, /^[a-f0-9]{40}$/);
+  assert.equal((workflow.match(/persist-credentials: false/g) || []).length, 2);
+  assert.equal((workflow.match(/run: npm ci --no-audit --no-fund/g) || []).length, 2);
+  assert.doesNotMatch(workflow, /run: npm install\b/);
 });
