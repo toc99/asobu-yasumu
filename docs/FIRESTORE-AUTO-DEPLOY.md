@@ -63,3 +63,8 @@
 - `firestore.googleapis.com`の状態確認で403エラー: Cloud Shellで`git pull --ff-only && bash scripts/setup-firestore-wif.sh`を再実行し、`roles/serviceusage.serviceUsageConsumer`が付与されていることを確認。
 - 既に公開された不正ルールから戻す場合は、正常なコミットの`firestore.rules`をmainへ戻して再公開する。
   重大障害時はFirebase Consoleから直前の正常ルールへロールバックする。
+
+
+## 標準自動公開（2026-12-06）
+
+mainへの更新時に既存のRulesワークフローが起動。公開前に既存テストと公開用静的資材の検査を実施し、Rulesを公開する。MSYS_PAGES_AUTO_ENABLED=true の場合だけ、続けてGitHub Pagesへ対象アーティファクトを公開し、release.jsonの完全SHAで結果を確認する。初回にSettings > PagesのSourceをGitHub Actionsへ変更する必要がある。既存のPages公開方式を確認してから切り替える。URLやFirebase認証設定は変更しない。MSYS_DEPLOY_PAUSED=trueでワークフロー公開を停止。旧ブランチ公開方式を維持している間はこのスイッチでPagesのブランチ公開を止めることはできない。WIFのプロバイダ・SA・権限・Secretsは変更しない。Google Home bridge、root管理モニター、Ubuntu設定はこのWeb公開に含めない。依存・ルール変更を伴う場合も新旧クライアントの互換性をレビューする。復旧は正常な修正をmainへ戻して同じワークフローで公開。Pagesの成功はiPadの実機・通知の正常性を保証しない。

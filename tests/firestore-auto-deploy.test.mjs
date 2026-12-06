@@ -9,7 +9,7 @@ const ignore = read('../.gitignore');
 
 test('Firestore rules deployment only follows a tested main branch revision', () => {
   assert.match(workflow, /branches: \[main\]/);
-  assert.match(workflow, /- 'firestore\.rules'/);
+  assert.match(workflow, /needs: \[verify, deploy\]/);
   assert.match(workflow, /needs: verify/);
   assert.match(workflow, /run: npm test/);
   assert.match(workflow, /run: npm run test:rules/);
@@ -40,9 +40,19 @@ test('identity can be assumed only by exact main branch deployment workflow', ()
 
 test('deployment actions and dependency installs are immutable and least privilege', () => {
   const actions = [...workflow.matchAll(/uses:\s+[^\s@]+@([^\s#]+)/g)];
-  assert.equal(actions.length, 6);
+  assert.equal(actions.length, 8);
   for (const [, ref] of actions) assert.match(ref, /^[a-f0-9]{40}$/);
   assert.equal((workflow.match(/persist-credentials: false/g) || []).length, 2);
   assert.equal((workflow.match(/run: npm ci --no-audit --no-fund/g) || []).length, 2);
   assert.doesNotMatch(workflow, /run: npm install\b/);
+});
+
+test('Pages follows tested Rules, opt-in and exact main guard', () => {
+  assert.match(workflow, /vars\.MSYS_PAGES_AUTO_ENABLED == 'true'/);
+  assert.match(workflow, /needs: \[verify, deploy\]/);
+  assert.match(workflow, /actions\/upload-pages-artifact@[a-f0-9]{40}/);
+  assert.match(workflow, /actions\/deploy-pages@[a-f0-9]{40}/);
+  assert.match(workflow, /pages: write/);
+  assert.match(workflow, /release\.json\?sha=\$GITHUB_SHA/);
+  assert.match(workflow, /git\/ref\/heads\/main/);
 });
