@@ -1,0 +1,42 @@
+name: Retry safe pre-publication runner failure
+on:
+  workflow_run:
+    workflows: ["Deploy Firestore Rules and approved Pages (keyless)"]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: safe-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && vars.MSYS_DEPLOY_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Retry once only if no production mutation could have started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "toc99/asobu-yasumu" && "$RUN_ID" =~ ^[0-9]+$ && "$TARGET_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$TARGET_SHA" ]] || exit 0
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          jq -e --arg sha "$TARGET_SHA" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and .head_branch=="main" and .head_repository.full_name==$repo and .run_attempt==1 and .status=="completed" and .conclusion=="failure" and (.event=="push" or .event=="workflow_dispatch")' <<< "$run" >/dev/null || exit 0
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")
+          # A runner setup failure is retryable; auth, test, deployment, smoke
+          # failures and any successful mutation job require human review.
+          if ! jq -e --argjson safe '["Test application and Firestore Rules"]' '.total_count==(.jobs|length) and (.jobs|length)>0 and any(.jobs[];.conclusion=="failure") and all(.jobs[]; if .conclusion=="skipped" then true elif .conclusion=="success" then (.name as $n | $safe|index($n)!=null) elif .conclusion=="failure" then (any(.steps[]?;.name=="Set up job" and .conclusion=="failure") and all(.steps[]?;.conclusion=="skipped" or (.name=="Set up job" and .conclusion=="failure") or (.name=="Complete job" and .conclusion=="success"))) else false end)' <<< "$jobs" >/dev/null; then
+            echo "Not safe to retry automatically. Inspect original run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$TARGET_SHA" ]] || exit 0
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+          echo "Requested one safe retry for run $RUN_ID." >> "$GITHUB_STEP_SUMMARY"
