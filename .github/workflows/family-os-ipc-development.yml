@@ -1,9 +1,17 @@
 name: Family OS IPC development tests
 on:
-  push:
-    branches: [feature/family-os-cast-ipc]
+  pull_request:
+    paths:
+      - 'google-home/bridge.mjs'
+      - 'google-home/family-os-ipc.mjs'
+      - 'tests/family-os-ipc.test.mjs'
+      - '.github/workflows/family-os-ipc-development.yml'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: asobu-yasumu-family-os-ipc-development-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ipc:
     runs-on: ubuntu-latest
