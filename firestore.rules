@@ -1017,7 +1017,8 @@ service cloud.firestore {
       let entering=!dailyMode(p)&&dailyMode(n);
       return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes']))
         &&(entering?(n.dailyRewardCursor==today&&n.dailyRewardFromDay==today+1
-            &&n.get('dailyRewardHistory',{})=={}):
+            &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).addedKeys().size()==0
+            &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).changedKeys().size()==0):
           !n.diff(p).affectedKeys().hasAny(['dailyRewardCursor','dailyRewardFromDay','dailyRewardHistory','dailyRewardLastClaimDay']));
     }
     function validDailyRewardProfileClaim(h,id) {

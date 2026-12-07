@@ -1,19 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.3';
-import {effectivePausedMillis} from './pause-timing.js?v=3.35.3';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.3';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.3';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.35.3';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.3';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.3';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.3';
-import {setupFeedback} from './feedback.js?v=3.35.3';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.3';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.3';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.36.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.36.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.36.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays} from './video-cycle-policy.js?v=3.36.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.36.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.36.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.36.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.36.0';
+import {setupFeedback} from './feedback.js?v=3.36.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.36.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.36.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.3';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.36.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -263,6 +263,7 @@ async function togglePlayPause(id){
   const resume=isPlayPaused(current);
   if(!confirm(resume?playerLabel(id)+'：ゲーム・動画を再開しますか？':playerLabel(id)+'：ゲーム・動画を中断しましたか？\n一時停止の時間は利用時間・休憩時間に含みません。'))return;
   await runLocked(async()=>{
+    if(isDailyMode(current))await syncDailyRewardProfile(id);
     await dbApi.runTransaction(db,async tx=>{
       const ref=refProfile(id),[snap,settingsSnap]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
       if(!snap.exists())throw Error('プロフィールがありません。');
@@ -756,7 +757,7 @@ function renderBuddy(){
     '<div class="buddy-bar"><i style="width:'+currentStep.toFixed(1)+'%"></i></div>'+
     '<small>'+(b.xp>=180?'称号：育成マスター':'次のレベルまで '+(BUDDY_LEVEL_STEP-b.xp%BUDDY_LEVEL_STEP)+' XP')+'</small></div></div>'+
     select+
-    '<p class="tiny">チャレンジ承認（1～5件目）+10 XP、6件目以降 +5 XP、ゲーム・休憩のごほうび +5 XP。相棒を変更しても経験値は残ります。</p>'+
+    '<p class="tiny">チャレンジ承認（1～5件目）+10 XP、6件目以降 +5 XP、ゲーム・休憩または日次上限のごほうび +5 XP。相棒を変更しても経験値は残ります。</p>'+
     (lines?'<div class="buddy-evolutions"><h3>進化先</h3>'+lines+'</div>':
       '<p class="tiny">この種類は通常の進化先がありません。レベルと称号を育てよう。</p>')+
     '<p class="tiny">進化前と進化後の両方を所持できます。どちらも相棒に選べるよ。</p>';
@@ -932,19 +933,19 @@ function gameRewardDateLabel(day,now=Date.now()){
   if(day===today)return '今日分';
   if(day===today-1)return '昨日分';
   if(day===today-2)return '一昨日分';
-  const date=new Date(day*POKEMON_DAY_MS-POKEMON_JST_MS);
+  const date=new Date(day*POKEMON_DAY_MS);
   return (date.getUTCMonth()+1)+'/'+date.getUTCDate()+'分';
 }
 function gameRewardCandidates(id,now=Date.now()){
   const p=model.profiles[id];
   if(!p||!model.rewardsLoaded)return [];
-  const claimedDays=new Set(model.rewards.filter(r=>r.childId===id && r.kind==='rest_completed')
+  const claimedDays=new Set(model.rewards.filter(r=>r.childId===id && ['rest_completed','daily_limit_completed'].includes(r.kind))
     .map(r=>Number(r.dayIndex)));
   const claimedSessions=new Set(model.rewards.filter(r=>r.childId===id && r.kind==='rest_completed')
     .map(r=>r.sessionId));
   const byDay=new Map();
   for(const session of model.sessions){
-    if(session.childId!==id||!session.sid||session.activityType==='video'||session.exceptionPlay===true
+    if(session.childId!==id||!session.sid||session.activityType==='video'||session.exceptionPlay===true||session.dailyMode===true
       ||session.createdBy!==uid||!honestCorrectionAllowed(session)
       ||!Number.isFinite(session.end)||!Number.isFinite(session.duration)
       ||session.duration<MIN||session.end>now||session.end<now-2*DAY
@@ -959,16 +960,60 @@ function gameRewardCandidates(id,now=Date.now()){
     .map(([day,session])=>({day,session,
       ready:now>=session.end+session.duration && waitingRemaining(p,now)<=0}));
 }
+function dailyRewardOptions(id,now=Date.now()){
+  const claimed=model.rewards.filter(r=>r.childId===id&&['rest_completed','daily_limit_completed'].includes(r.kind)).map(r=>Number(r.dayIndex));
+  return availableDailyRewardDays(model.profiles[id],now,claimed).map(c=>({...c,session:{sid:'daily'}}));
+}
+const dailyRewardSyncs=new Map();
+let dailyRewardRetryAt=0;
+async function syncDailyRewardProfile(id){
+  const actor=uid,house=householdId;
+  if(!actor||!house||!ids.includes(id))return;
+  const key=house+':'+actor+':'+id;
+  if(dailyRewardSyncs.has(key))return dailyRewardSyncs.get(key);
+  const ref=refProfile(id);
+  const task=(async()=>{
+    for(let i=0;i<9;i++){
+      if(uid!==actor||householdId!==house)throw Error('ログイン状態が変わりました。');
+      const changed=await dbApi.runTransaction(db,async tx=>{
+        const snap=await tx.get(ref);
+        if(!snap.exists())return false;
+        const p=snap.data(),patch=dailyRewardAdvance(p,Date.now());
+        if(!patch)return false;
+        tx.update(ref,{...patch,updatedAt:dbApi.serverTimestamp()});
+        return true;
+      });
+      if(!changed)return;
+    }
+    throw Error('日次報酬の同期を再確認してください。');
+  })();
+  dailyRewardSyncs.set(key,task);
+  try{await task;}finally{if(dailyRewardSyncs.get(key)===task)dailyRewardSyncs.delete(key);}
+}
+function maybeSyncDailyRewards(now){
+  if(busy||!canOperate()||now<dailyRewardRetryAt||document.hidden)return;
+  const pending=ids.filter(id=>dailyRewardAdvance(model.profiles[id],now));
+  if(!pending.length)return;
+  dailyRewardRetryAt=now+30000;
+  Promise.all(pending.map(syncDailyRewardProfile)).catch(e=>console.warn('daily reward sync',e));
+}
 function claimEligibility(id,now=Date.now()){
   const p=model.profiles[id];
   if(!p||!model.rewardsLoaded)return {ok:false,label:'図鑑を読み込み中'};
   if(rewardSuspended(p,now))return {ok:false,label:rewardSuspensionText(p,now)};
   if(p.activeStart>0||videoStartedMillis(p)>0)
     return {ok:false,label:'ゲーム・動画を終えてからチャレンジ'};
-  const candidates=gameRewardCandidates(id,now),ready=candidates.filter(c=>c.ready);
+  const candidates=gameRewardCandidates(id,now),ready=[...dailyRewardOptions(id,now),...candidates.filter(c=>c.ready)].sort((a,b)=>a.day-b.day);
   if(!canOperate()||!model.rewardsServerConfirmed||!inventoryReady(id))
     return {ok:false,label:'クラウドを確認中'};
   if(ready.length)return {ok:true,label:'ポケモンをゲット！',candidates:ready};
+  if(isDailyMode(p)){
+    if(!Number.isInteger(p.dailyRewardCursor)||p.dailyRewardCursor<rewardDayIndex(now))return {ok:false,label:'昨日までの利用時間を確認中'};
+    const yesterday=rewardDayIndex(now)-1,record=p.dailyRewardHistory?.[String(yesterday)];
+    if(model.rewards.some(r=>r.childId===id&&r.kind==='daily_limit_completed'&&r.dayIndex===yesterday))return {ok:false,label:'昨日のごほうびはゲット済み！'};
+    if(record&&!record.eligible&&yesterday>=p.dailyRewardFromDay)return {ok:false,label:'昨日は上限を超えました。今日はまたチャレンジ！'};
+    return {ok:false,label:'1日の上限を守ったら、翌日にポケモン＋5 XP！'};
+  }
   if(candidates.length)return {ok:false,label:isDailyMode(p)?'報酬を受け取れる時刻まで待とう（利用枠内なら遊べます）':'おやすみを守ったらゲット！'};
   if(model.rewards.some(r=>r.childId===id&&r.kind==='rest_completed'&&Number(r.dayIndex)===rewardDayIndex(now)))
     return {ok:false,label:'きょうのゲーム報酬はゲット済み'};
@@ -976,7 +1021,7 @@ function claimEligibility(id,now=Date.now()){
 }
 function rewardActionFor(id,now=Date.now()){
   const state=claimEligibility(id,now),junior=!isParentPage&&ageModeForChild(id,now)==='junior';
-  const caption=isDailyMode(model.profiles[id])?'🎁 ゲームのごほうび':junior?'🎁 ゲームと おやすみの ごほうび':'🎁 ゲーム・休憩のごほうび';
+  const caption=isDailyMode(model.profiles[id])?'🎁 じかんの やくそく':junior?'🎁 ゲームと おやすみの ごほうび':'🎁 ゲーム・休憩のごほうび';
   const simpleMessages={
     '図鑑を読み込み中':'ずかんを よんでいるよ',
     'きょうのゲーム報酬はゲット済み':'きょうの ポケモンは もう もらったよ',
@@ -989,13 +1034,15 @@ function rewardActionFor(id,now=Date.now()){
   };
   const stateLabel=junior?(simpleMessages[state.label]||state.label):state.label;
   if(!isParentPage&&state.ok){
-    const buttons=state.candidates.map(({day,session})=>{
+    const buttons=state.candidates.map(({day,session,record})=>{
       const label=gameRewardDateLabel(day,now);
       const text=junior?label+'の ポケモンを ゲット！':label+'のポケモンをゲット！';
+      if(record)return `<div class="daily-reward-card"><small>${safe(label)}：上限 ${record.limitMinutes}分 ／ 合計 ${safe(brief(record.usedMs))}<br>ゲーム ${safe(brief(Math.max(0,record.usedMs-record.videoMs)))} ／ 動画 ${safe(brief(record.videoMs))}<br>相棒 +5 XP</small><button class="btn pokemon-claim" data-daily-reward-claim="${id}:${day}" ${busy?'disabled':''}>${safe(text)}</button></div>`;
       return `<button class="btn pokemon-claim" data-pokemon-claim="${id}:${day}:${safe(session.sid)}" ${busy?'disabled':''}>${safe(text)}</button>`;
     }).join('');
     return `<div class="pokemon-reward-action"><span>${caption}</span><div class="pokemon-reward-day-actions">${buttons}</div></div>`;
   }
+  if(isParentPage&&state.ok){const days=state.candidates.filter(c=>c.record);if(days.length)return `<div class="pokemon-reward-action"><span>🎁 日次上限のごほうび</span><small>${days.map(c=>safe(gameRewardDateLabel(c.day,now))+'：'+safe(brief(c.record.usedMs))+'／'+c.record.limitMinutes+'分（受取待ち）').join('<br>')}</small></div>`;}
   return `<div class="pokemon-reward-action"><span>${caption}</span><small>${safe(stateLabel)}</small></div>`;
 }
 // v3.17.0: Self-reported forgotten starts are never penalized.
@@ -1371,6 +1418,30 @@ function announcePokemon(id,number){
   updatePokedexDialogLink('pokemon-result-link',number);
   if(!dialog.open)dialog.showModal();
 }
+async function claimDailyLimitReward(id,day){
+  if(isParentPage||!ids.includes(id)||!Number.isInteger(day))return;
+  if(!claimEligibility(id).candidates?.some(c=>c.day===day&&c.record))return toast('ごほうびを確認してください。');
+  await runLocked(async()=>{
+    const ref=refProfile(id),reward=rewardRef(id,day),invRef=pokemonInventoryRef(id);
+    const no=await dbApi.runTransaction(db,async tx=>{
+      const [pSnap,rSnap,invSnap]=await Promise.all([tx.get(ref),tx.get(reward),tx.get(invRef)]);
+      if(!pSnap.exists()||rSnap.exists())throw Error('ごほうびの状態が変わりました。');
+      const p=pSnap.data(),record=p.dailyRewardHistory?.[String(day)],today=rewardDayIndex();
+      if(!record?.eligible||day>=today||day<today-7||record.usedMs>record.limitMinutes*MIN
+          ||p.activeStart>0||videoStartedMillis(p)>0||rewardSuspended(p))throw Error('この日の報酬は受け取れません。');
+      const inventory=inventoryState(invSnap),no=chooseUniquePokemon(inventory,reward.id);
+      nextInventory(tx,invRef,inventory,{...inventory.owned,[String(no)]:reward.id},inventory.reserved,
+        {...inventory.seen,[String(no)]:true},buddyXpUpdate(inventory,BUDDY_XP_PER_GAME));
+      tx.update(ref,{dailyRewardLastClaimDay:day,updatedAt:dbApi.serverTimestamp()});
+      tx.set(reward,{childId:id,dayIndex:day,kind:'daily_limit_completed',catalogVersion:3,pokemonNo:no,
+        limitMinutes:record.limitMinutes,usedMs:record.usedMs,videoMs:record.videoMs,
+        claimedBy:uid,claimedAt:dbApi.serverTimestamp()});
+      appendAudit(tx,'pokemon_claim',id,gameRewardDateLabel(day)+'・上限達成','ポケモン獲得＋相棒5 XP',reward.id);
+      return no;
+    });
+    announcePokemon(id,no);
+  });
+}
 async function claimPokemon(id,gameDay,sessionId){
   if(isParentPage||!ids.includes(id)||!Number.isInteger(gameDay)||!sessionId)return;
   const eligible=claimEligibility(id);
@@ -1389,7 +1460,7 @@ async function claimPokemon(id,gameDay,sessionId){
       if(!sSnap.exists())throw Error('ゲーム記録が見つかりません。');
       const p=pSnap.data(),session=sSnap.data(),now=Date.now();
       if(!Number.isInteger(gameDay)||rewardDayIndex(session.end)!==gameDay
-        ||gameDay>rewardDayIndex(now)||session.childId!==id||session.activityType==='video'||session.exceptionPlay===true
+        ||gameDay>rewardDayIndex(now)||session.childId!==id||session.activityType==='video'||session.exceptionPlay===true||session.dailyMode===true
         ||session.createdBy!==uid||!honestCorrectionAllowed(session)||session.duration<MIN
         ||session.end>now||session.end<now-2*DAY||now<session.end+session.duration
         ||sessionId===p.rewardLastSessionId||sessionId===p.rewardBlockedSessionId
@@ -2074,6 +2145,7 @@ async function dailyPlayAction(id,action,mode){
  if(!ids.includes(id)||!['start','end','switch'].includes(action)||!['game','video'].includes(mode))return;
  if(isParentPage&&action!=='end')return;
  return runLocked(async()=>{
+  await syncDailyRewardProfile(id);
   const ref=refProfile(id),sidRef=dbApi.doc(sessionsRef());
   const result=await dbApi.runTransaction(db,async tx=>{
    const [snap,setting]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
@@ -2478,7 +2550,7 @@ function renderKidSpotlight(){
   const result=claimEligibility(id);
   const pieces=[];
   if(count)pieces.push(`とくべつボーナス ${count}ひき`);
-  if(result.ok)pieces.push('ゲームのポケモンを ゲットできるよ');
+  if(result.ok)pieces.push(result.candidates.some(c=>c.record)?'じかんの やくそくの ポケモンを ゲットできるよ':'ゲームのポケモンを ゲットできるよ');
   if(waiting)pieces.push(`チャレンジ ${waiting}けん かくにんまち`);
   box.textContent=pieces.length?pieces.join('　・　'):'きょうも じぶんのペースで たのしもう！';
 }
@@ -2597,6 +2669,7 @@ function render(now=Date.now()){
   // Timer labels update each second. Big cards and hidden panes are not reconstructed unnecessarily.
   if(isParentPage&&Math.floor(now/1000)%30===0)renderHonestyAdmin();
   syncPokedexLinkAccess();renderNightPolicy();renderSync();if(!model.ready)return;
+  maybeSyncDailyRewards(now);
   // JSTの日付変更時にチャレンジの当日申請ボタンを更新する。
   const currentActivityDay=rewardDayIndex(now);
   if(lastActivityDayIndex!==currentActivityDay){lastActivityDayIndex=currentActivityDay;renderActivities();}
@@ -3140,6 +3213,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
 
   const desired=ids.map(id=>({mode:$('play-mode-'+id).value,limit:Number($('daily-play-limit-'+id).value)}));
   if(!desired.every(x=>['cycle','daily'].includes(x.mode)&&Number.isInteger(x.limit)&&x.limit>=1&&x.limit<=1440))throw Error('子どもごとの上限は1〜1440分で設定してください。');
+  await Promise.all(ids.filter(id=>isDailyMode(model.profiles[id])).map(syncDailyRewardProfile));
   const before=await Promise.all(ids.map(id=>dbApi.getDocFromServer(refProfile(id))));
   if(before.some(s=>!s.exists()))throw Error('プロフィールがありません。');
   const changes=ids.map((id,i)=>(isDailyMode(before[i].data())?'daily':'cycle')!==desired[i].mode);
@@ -3161,7 +3235,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
       const patch={name:names[i].slice(0,12),birthDate:births[i],gender:genders[i],playMode:cfg.mode,dailyLimitMinutes:cfg.limit,updatedAt:dbApi.serverTimestamp()};
       if(changes[i]){
         Object.assign(patch,{endedAt:null});
-        if(cfg.mode==='daily')Object.assign(patch,initialDailyUsage(rows,id,p,now),{dailyPlayPause:videoDailyPauseReset(),restStart:0,restUntil:0,restException:null,cycleUsedMs:0,cycleVideoUsedMs:0,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0});
+        if(cfg.mode==='daily')Object.assign(patch,dailyRewardInit(now,p.dailyRewardHistory),initialDailyUsage(rows,id,p,now),{dailyPlayPause:videoDailyPauseReset(),restStart:0,restUntil:0,restException:null,cycleUsedMs:0,cycleVideoUsedMs:0,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0});
       }
       b.update(refProfile(id),patch);
     }
@@ -3239,7 +3313,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.35.3').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.36.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
@@ -3270,6 +3344,7 @@ function initUiEvents(){
    if(btn.dataset.parentView){setParentView(btn.dataset.parentView,true,btn.dataset.focusTarget);return;}
    if(btn.dataset.action==='start')chooseStart(btn.dataset.child);
    if(btn.dataset.action==='end')chooseEnd(btn.dataset.child);
+   if(btn.dataset.dailyRewardClaim){const [id,day]=btn.dataset.dailyRewardClaim.split(':');claimDailyLimitReward(id,Number(day));return;}
    if(btn.dataset.pokemonClaim){const [id,day,sid]=btn.dataset.pokemonClaim.split(':');claimPokemon(id,Number(day),sid);}
    if(btn.dataset.teamSlot!==undefined)openTeamPicker(Number(btn.dataset.teamSlot));
    if(btn.dataset.teamPick!==undefined)saveTeamChoice(Number(btn.dataset.teamPick));

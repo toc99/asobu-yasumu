@@ -117,9 +117,10 @@ export function initialDailyUsage(rows,id,p,now){
 /* v3.36: close completed JST days before any new daily-mode operation.
    Cursor is the first unclosed day; history contains up to seven closed days. */
 export const DAILY_REWARD_DAYS=7;
-export function dailyRewardInit(now){
+export function dailyRewardInit(now,previous={}){
  const cursor=videoDayIndex(now);
- return {dailyRewardCursor:cursor,dailyRewardFromDay:cursor+1,dailyRewardHistory:{}};
+ const history=Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)>=cursor-DAILY_REWARD_DAYS&&Number(key)<cursor));
+ return {dailyRewardCursor:cursor,dailyRewardFromDay:cursor+1,dailyRewardHistory:history};
 }
 export function dailyRewardDayRecord(p,day){
  const start=day*DAY-32400000,end=start+DAY;
