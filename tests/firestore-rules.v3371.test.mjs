@@ -23,11 +23,11 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('full reward claim integration req
   });
   return daily?today-1:day;
  }
- async function claim(h,day,{daily=false,db=kid,actor='kid-user',no=26,xp=5,profilePatch={},rewardPatch={}}={}){
+ async function claim(h,day,{daily=false,db=kid,actor='kid-user',no=26,xp=5,profilePatch={},rewardPatch={},attemptDuplicate=false}={}){
   const profile=ref(db,h,'profiles','older'),inventory=ref(db,h,'pokemonInventory','older'),reward=ref(db,h,'rewards','older_'+day),audit=doc(collection(db,'households',h,'auditLogs'));
   return runTransaction(db,async tx=>{
    const [p,i,r,s]=await Promise.all([tx.get(profile),tx.get(inventory),tx.get(reward),...(daily?[]:[tx.get(ref(db,h,'sessions','finished'))])]);
-   if(!p.exists()||!i.exists()||r.exists()||(!daily&&!s.exists()))throw Error('claim state invalid');
+   if(!p.exists()||!i.exists()||(r.exists()&&!attemptDuplicate)||(!daily&&!s.exists()))throw Error('claim state invalid');
    const inv=i.data(),rid=reward.id;
    tx.update(inventory,{owned:{...inv.owned,[no]:rid},reserved:inv.reserved,seen:{...inv.seen,[no]:true},version:inv.version+1,updatedAt:serverTimestamp(),...(inv.buddyId?{experience:{...inv.experience,[inv.buddyId]:Math.min(1980,inv.experience[inv.buddyId]+inv.bankedXp+xp)},bankedXp:0}:{bankedXp:Math.min(1980,inv.bankedXp+xp)})});
    tx.update(profile,{...(daily?{dailyRewardLastClaimDay:day}:{rewardLastSessionId:'finished',rewardLastDayIndex:day}),updatedAt:serverTimestamp(),...profilePatch});
@@ -40,7 +40,10 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('full reward claim integration req
   await assertSucceeds(claim(h,day));
   const inv=(await getDoc(ref(kid,h,'pokemonInventory','older'))).data();
   assert.equal(inv.experience.previous_reward,45);assert.equal(inv.owned['26'],'older_'+day);assert.equal(inv.reserved['4'],'pending_activity');
-  await assertFails(claim(h,day,{no:27}));
+  await assert.rejects(claim(h,day,{no:27}),/claim state invalid/);
+  await assertFails(claim(h,day,{no:27,attemptDuplicate:true}));
+  const final=(await getDoc(ref(kid,h,'pokemonInventory','older'))).data();
+  assert.equal(final.version,11);assert.equal(final.experience.previous_reward,45);assert.equal(final.owned['27'],undefined);
  });
  test('real daily reward with existing buddy and audit',async()=>{
   const h='v3371-daily',day=await seed(h,{daily:true});
