@@ -1,19 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.35.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.0';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.35.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.0';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.0';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.0';
-import {setupFeedback} from './feedback.js?v=3.35.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.1';
+import {effectivePausedMillis} from './pause-timing.js?v=3.35.1';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.1';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.1';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.35.1';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.1';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.1';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.1';
+import {setupFeedback} from './feedback.js?v=3.35.1';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.1';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.1';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName,isParentIdentity} from './parent-identities.js?v=3.35.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.1';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -370,7 +370,6 @@ function reportStats(id) {
   const total=daily.reduce((a,b)=>a+b,0);
   const priorDays=Array.from({length:7},(_,i)=>addDays(before,i));
   const prevTotal=priorDays.reduce((sum,d)=>sum+sessions.reduce((a,s)=>a+activeSessionOverlap(s,d,addDays(d,1)),0),0);
-  const completed=sessions.filter(s=>s.end>=start && s.end<end);
   // 休憩間隔の「記録上の比較」。夜間停止・保護者修正・端末外のゲームは監査できない。
   let checked=0,passed=0;
   for(let i=1;i<sessions.length;i++){
@@ -379,15 +378,7 @@ function reportStats(id) {
     checked++;
     if(s.start>=prev.end+(Number(prev.duration)||prev.end-prev.start))passed++;
   }
-  // sessions.createdBy は当該アプリの子ども/保護者アカウントのUID。
-  // 旧版データ移行時に保護者が作成した履歴は「子ども自身の終了」に数えない。
-  const selfEnded=completed.filter(s=>s.activityType!=='video' && typeof s.createdBy==='string' && s.createdBy.length>0 && (isParentPage ? s.createdBy!==uid&&!isParentIdentity(parentIdentities,s.createdBy) : s.createdBy===uid)).length;
-  const badges=[
-    {icon:'🌟',title:'じぶんでおしまい',description:'子ども画面から1回終了',earned:selfEnded>=1},
-    {icon:'🏅',title:'おしまい上手',description:'子ども画面から3回終了',earned:selfEnded>=3},
-    {icon:'🌱',title:'やすむ名人',description:'記録上、休憩間隔を3回守れた',earned:passed>=3}
-  ];
-  return {total,videoTotal,gameTotal:total-videoTotal,prevTotal,average:total/7,daily,days,completed:completed.length,checked,passed,selfEnded,badges};
+  return {total,videoTotal,gameTotal:total-videoTotal,prevTotal,average:total/7,daily,days,checked,passed};
 }
 function reportDelta(now,prev){
   if(prev===0)return now===0?'前週と同じ':'前週の記録なし';
@@ -408,12 +399,11 @@ function renderReport(){
       const label=new Date(stats.days[i]).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'});
       return `<div class="report-day"><span>${safe(label)}</span><div class="report-track"><i class="${theme}" style="width:${pctBar.toFixed(1)}%"></i></div><span>${safe(brief(v))}</span></div>`;
     }).join('');
-    const badges=stats.badges.map(b=>`<div class="badge-item ${b.earned?'earned':'locked'}" aria-label="${safe(b.title)}・${b.earned?'達成':'未達成'}"><span aria-hidden="true">${b.earned?b.icon:'○'}</span><strong>${safe(b.title)}</strong><small>${safe(b.description)}${b.earned?' · 達成':''}</small></div>`).join('');
     return `<article class="report-card ${theme}"><h3>${safe(symbolFor(model.profiles[id]))} ${safe(playerLabel(id))}</h3>
       <div class="report-metrics"><div><small>7日間の合計</small><strong>${safe(brief(stats.total))}</strong></div><div><small>1日平均（7日割）</small><strong>${safe(brief(stats.average))}</strong></div><div><small>前週比</small><strong>${safe(reportDelta(stats.total,stats.prevTotal))}</strong></div></div><div class="report-breakdown">ゲーム ${safe(brief(stats.gameTotal))} ／ 動画 ${safe(brief(stats.videoTotal))}</div>
       <div class="report-subtitle">日別の合計利用時間</div><div class="report-days">${dayBars}</div>
       <div class="report-subtitle">記録上の休憩間隔</div><p class="report-compliance">${pct===null?'比較できる連続記録がありません':`${stats.passed}/${stats.checked}回（${pct}%）`}</p>
-      <div class="report-subtitle">今週のバッジ</div><div class="report-badges">${badges}</div></article>`;
+      </article>`;
   }).join('');
   node.innerHTML=header+`<div class="report-grid">${cards}</div>`+
     `<p class="tiny report-caveat">集計はアプリに記録された履歴に基づきます。休憩間隔は「直前のゲームまたは動画の利用時間と同じ長さを空けたか」の参考値です。夜間停止・保護者による変更や、ゲーム機本体の実利用までは判定しません。${model.reportFromCache?'（通信が不安定なため保存済みデータを表示中）':''}${model.reportTruncated?'（取得上限に達したため集計が不完全な可能性があります）':''}</p>`;
@@ -3228,7 +3218,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.35.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.35.1').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});

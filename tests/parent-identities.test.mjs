@@ -27,7 +27,7 @@ test('approval, feedback and audit render the verified actor UID without changin
   assert.match(read('feedback.js'),/parentName\(m.authorUid\)/);
   assert.match(read('app.js'),/parentName:actorUid=>parentDisplayName\(parentIdentities,actorUid\)/);
   assert.doesNotMatch(read('feedback.js'),/parentName\(m.authorUid,/);
-  assert.match(read('sw.js'),/parent-identities\.js\?v=3\.35\.0/);
+  assert.match(read('sw.js'),/parent-identities\.js\?v=3\.35\.1/);
 });
 
 test('feedback account labels are independent of activation date or message timestamp',()=>{
