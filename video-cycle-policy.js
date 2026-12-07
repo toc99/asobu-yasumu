@@ -113,3 +113,40 @@ export function initialDailyUsage(rows,id,p,now){
  return {dailyPlayUsage:{day,usedMs:Math.min(DAY,Math.max(dailyPlayRecorded(p,now),game+video))},
   dailyVideoUsage:{day,usedMs:Math.min(DAY,video)}};
 }
+
+/* v3.36: close completed JST days before any new daily-mode operation.
+   Cursor is the first unclosed day; history contains up to seven closed days. */
+export const DAILY_REWARD_DAYS=7;
+export function dailyRewardInit(now,previous={}){
+ const cursor=videoDayIndex(now);
+ const history=Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)>=cursor-DAILY_REWARD_DAYS&&Number(key)<cursor));
+ return {dailyRewardCursor:cursor,dailyRewardFromDay:cursor+1,dailyRewardHistory:history};
+}
+export function dailyRewardDayRecord(p,day){
+ const start=day*DAY-32400000,end=start+DAY;
+ const videoStart=stamp(p.videoStartedAt),gameStart=Number(p.activeStart)||0,activeStart=gameStart||videoStart;
+ const pauseStart=stamp(p.pauseStartedAt);
+ const activeEnd=pauseStart?Math.min(end,pauseStart):end;
+ const paused=p.dailyPlayPause?.day===day?Number(p.dailyPlayPause.usedMs)||0:0;
+ const active=activeStart>0?Math.max(0,activeEnd-Math.max(start,activeStart)-paused):0;
+ const usedMs=dailyPlayRecorded(p,start)+active;
+ const videoMs=dailyVideoRecorded(p,start)+(videoStart>0&&!gameStart?active:0);
+ const limitMinutes=dailyPlayLimit(p);
+ return {usedMs,videoMs,limitMinutes,eligible:day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
+}
+export function dailyRewardAdvance(p,now){
+ if(!isDailyMode(p)||!dailyPlayLimit(p))return null;
+ const today=videoDayIndex(now),cursor=p.dailyRewardCursor;
+ if(!Number.isInteger(cursor))return dailyRewardInit(now);
+ if(cursor>=today)return null;
+ if(cursor<today-DAILY_REWARD_DAYS)return {dailyRewardCursor:today-DAILY_REWARD_DAYS,dailyRewardHistory:{}};
+ const history={...(p.dailyRewardHistory||{}),[String(cursor)]:dailyRewardDayRecord(p,cursor)};
+ delete history[String(cursor-DAILY_REWARD_DAYS)];
+ return {dailyRewardCursor:cursor+1,dailyRewardHistory:history};
+}
+export function dailyRewardCandidates(p,now,claimedDays=[]){
+ const today=videoDayIndex(now),claimed=new Set(claimedDays);
+ return Object.entries(p?.dailyRewardHistory||{}).map(([day,record])=>({day:Number(day),record}))
+  .filter(({day,record})=>Number.isInteger(day)&&day>=today-DAILY_REWARD_DAYS&&day<today&&record?.eligible===true&&!claimed.has(day))
+  .sort((a,b)=>a.day-b.day);
+}

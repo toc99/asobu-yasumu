@@ -972,6 +972,79 @@ service cloud.firestore {
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
         ;
     }
+
+    // v3.36: persist completed daily-limit reward days, checked against the
+    // same authoritative quota ledger before any next-day activity update.
+    function dailyRewardReady(p) {
+      return !p.keys().hasAny(['dailyRewardCursor']) || p.dailyRewardCursor==rewardDayOfRequest();
+    }
+    function dailyRewardInit() {
+      let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
+      return dailyMode(p)&&dailyConfigured(p)&&!p.keys().hasAny(['dailyRewardCursor'])
+        &&n.diff(p).affectedKeys().hasOnly(['dailyRewardCursor','dailyRewardFromDay','dailyRewardHistory','updatedAt'])
+        &&n.dailyRewardCursor==today&&n.dailyRewardFromDay==today+1&&n.dailyRewardHistory=={}&&n.updatedAt==request.time;
+    }
+    function dailyRewardActivePart(p,day) {
+      let start=day*86400000-32400000;
+      let end=start+86400000;
+      let paused=p.get('pauseStartedAt',null);
+      let activeEnd=paused is timestamp?videoMin(end,paused.toMillis()):end;
+      return dailyActive(p)?videoMax(0,activeEnd-videoMax(start,dailyStart(p))-dailyPauseToday(p,start)):0;
+    }
+    function dailyRewardRecord(p,day) {
+      let at=day*86400000-32400000;
+      let active=dailyRewardActivePart(p,day);
+      let used=dailyStored(p,at)+active;
+      let video=dailyVideoStored(p,at)+(p.activeStart==0&&p.get('videoStartedAt',null) is timestamp?active:0);
+      return {'usedMs':used,'videoMs':video,'limitMinutes':p.dailyLimitMinutes,
+        'eligible':day>=p.dailyRewardFromDay&&used<=p.dailyLimitMinutes*60000};
+    }
+    function dailyRewardAdvance() {
+      let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
+      let day=p.get('dailyRewardCursor',-1);
+      let old=p.get('dailyRewardHistory',{});let hist=n.get('dailyRewardHistory',{});
+      return dailyMode(p)&&dailyConfigured(p)&&day is int&&day>=0&&day<today
+        &&n.diff(p).affectedKeys().hasOnly(['dailyRewardCursor','dailyRewardHistory','updatedAt'])
+        &&n.updatedAt==request.time&&hist is map&&hist.size()<=7
+        &&(day<today-7?(n.dailyRewardCursor==today-7&&hist=={}):
+          (n.dailyRewardCursor==day+1&&!old.keys().hasAny([string(day)])
+           &&hist.diff(old).affectedKeys().hasOnly([string(day),string(day-7)])
+           &&!hist.keys().hasAny([string(day-7)])
+           &&hist.get(string(day),{})==dailyRewardRecord(p,day)));
+    }
+    function dailyRewardParentChange() {
+      let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
+      let entering=!dailyMode(p)&&dailyMode(n);
+      return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes']))
+        &&(entering?(n.dailyRewardCursor==today&&n.dailyRewardFromDay==today+1
+            &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).addedKeys().size()==0
+            &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).changedKeys().size()==0):
+          !n.diff(p).affectedKeys().hasAny(['dailyRewardCursor','dailyRewardFromDay','dailyRewardHistory','dailyRewardLastClaimDay']));
+    }
+    function validDailyRewardProfileClaim(h,id) {
+      let p=resource.data;let n=request.resource.data;let day=n.get('dailyRewardLastClaimDay',-1);
+      let rid=id+'_'+string(day);let claim=getAfter(rewardPath(h,rid));
+      return day is int&&day>=rewardDayOfRequest()-7&&day<rewardDayOfRequest()
+        &&n.diff(p).affectedKeys().hasOnly(['dailyRewardLastClaimDay','updatedAt'])
+        &&n.updatedAt==request.time&&!exists(rewardPath(h,rid))
+        &&claim!=null&&claim.data.kind=='daily_limit_completed'&&claim.data.childId==id
+        &&claim.data.dayIndex==day&&claim.data.claimedAt==request.time;
+    }
+    function validKidDailyLimitReward(h,rid) {
+      let d=request.resource.data;
+      let p=get(profilePath(h,d.childId)).data;
+      let n=getAfter(profilePath(h,d.childId)).data;
+      let record=p.get('dailyRewardHistory',{}).get(string(d.dayIndex),{});
+      return d.keys().hasOnly(['childId','dayIndex','claimedBy','claimedAt','kind','catalogVersion','pokemonNo','limitMinutes','usedMs','videoMs'])
+        &&d.childId in ['older','younger']&&d.dayIndex is int&&d.dayIndex>=rewardDayOfRequest()-7&&d.dayIndex<rewardDayOfRequest()
+        &&rid==d.childId+'_'+string(d.dayIndex)&&d.claimedBy==request.auth.uid&&d.claimedAt==request.time
+        &&record.get('eligible',false)==true&&d.limitMinutes==record.limitMinutes&&d.usedMs==record.usedMs&&d.videoMs==record.videoMs
+        &&d.usedMs<=d.limitMinutes*60000&&d.catalogVersion==3&&d.pokemonNo is int&&d.pokemonNo>=1&&d.pokemonNo<=1025
+        &&!dailyActive(p)&&p.get('rewardSuspendedUntil',0)<=request.time.toMillis()
+        &&n.dailyRewardLastClaimDay==d.dayIndex&&n.updatedAt==request.time
+        &&validInventoryNewReward(h,d.childId,d.pokemonNo,rid);
+    }
+
     function dailyTimeWrite() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeStart','deviceId','startedAt','endedAt',
         'videoStartedAt','videoDurationMinutes','pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause',
@@ -980,9 +1053,9 @@ service cloud.firestore {
     }
     function validDailyModeWrite(h,id) {
       let p=resource.data;let n=request.resource.data;
-      return !dailyActive(p)?validDailyModeStart(h):
+      return dailyRewardReady(p) && (!dailyActive(p)?validDailyModeStart(h):
         (n.diff(p).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])?validDailyModeFinish(h,id):
-          (n.get('pauseStartedAt',null) is timestamp?validKidPauseStart():validDailyModeResume(h)));
+          (n.get('pauseStartedAt',null) is timestamp?validKidPauseStart():validDailyModeResume(h))));
     }
 
     // 操作履歴。新規操作は「プロフィール更新」に連動する。
@@ -1088,6 +1161,7 @@ service cloud.firestore {
         && profile.data.get('manualRestUntil',0) <= request.time.toMillis()
         && session.data.childId == d.childId && session.data.createdBy == request.auth.uid
         && session.data.get('activityType','game') == 'game'
+        && session.data.get('dailyMode',false)!=true
         && session.data.get('exceptionPlay',false) == false
         && profile.data.restUntil <= request.time.toMillis()
         && profile.data.get('cycleUsedMs',0) == 0
@@ -1250,7 +1324,7 @@ service cloud.firestore {
       let k = string(r.pokemonNo);
       return !exists(rewardPath(h,rid))
         && r.childId == id && r.claimedBy == request.auth.uid && r.claimedAt == request.time
-        && r.kind in ['rest_completed','special_bonus','evolution']
+        && r.kind in ['rest_completed','special_bonus','evolution','daily_limit_completed']
         && n.owned.get(k,'') == rid && p.owned.get(k,'') == ''
         && n.owned.diff(p.owned).affectedKeys().hasOnly([k])
         && n.reserved == p.reserved
@@ -1259,9 +1333,10 @@ service cloud.firestore {
           && n.seen.get(k,false) == true
           && n.get('buddyId','') == p.get('buddyId','')
           && n.get('evolutionLog',{}) == p.get('evolutionLog',{})
-          && ((n.get('experience',{}) == p.get('experience',{})
+          && (r.kind=='daily_limit_completed'?kidInventoryGameXp(p,n):
+              ((n.get('experience',{}) == p.get('experience',{})
                && n.get('bankedXp',0) == p.get('bankedXp',0))
-              || (r.kind == 'rest_completed' && kidInventoryGameXp(p,n)))));
+              || (r.kind == 'rest_completed' && kidInventoryGameXp(p,n))))));
     }
     function kidInventoryGameXp(p,n) {
       let b = p.get('buddyId','');
@@ -1969,10 +2044,13 @@ service cloud.firestore {
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
+        allow update: if isMember(h) && playerId in ['older','younger'] && request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance());
         allow update: if (isParent(h) ? (
+          dailyRewardParentChange() && (!dailyMode(resource.data)||!dailyTimeWrite()||dailyRewardReady(resource.data)) && (
           dailyMode(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])
-            ? validDailyModeFinish(h,playerId) : true
+            ? validDailyModeFinish(h,playerId) : true)
           ) : (isKid(h) && (
+          request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardLastClaimDay']) ? validDailyRewardProfileClaim(h,playerId) : (
           (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
           // Check morning rest resume before the general update validators to keep
           // this narrow operation within Firestore's expression evaluation budget.
@@ -2003,7 +2081,7 @@ service cloud.firestore {
           || validKidManualRestUpdate(h, playerId)
           || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex'])
               && validKidRewardProfileUpdate(h, playerId))
-          )))) && playerId in ['older','younger'];
+          ))))) && playerId in ['older','younger'];
         allow delete: if false;
       }
       match /sessions/{sid} {
@@ -2097,12 +2175,13 @@ service cloud.firestore {
       match /rewards/{rewardId} {
         allow read: if isMember(h);
         allow list: if isSpeaker(h) && request.query.limit <= 40;
-        allow create: if (isKid(h) && (request.resource.data.get('kind','') == 'special_bonus'
+        allow create: if isKid(h) && request.resource.data.get('kind','')=='daily_limit_completed' && validKidDailyLimitReward(h,rewardId);
+        allow create: if request.resource.data.get('kind','')!='daily_limit_completed' && ((isKid(h) && (request.resource.data.get('kind','') == 'special_bonus'
           ? validKidBonusReward(h,rewardId) : (request.resource.data.get('kind','') == 'evolution'
             ? validKidEvolutionReward(h,rewardId) : validKidPokemonReward(h,rewardId))))
           || (isParent(h) && ((request.resource.data.get('kind','') == 'evolution_restore'
               && validParentEvolutionRecoveryReward(h,rewardId))
-            || validParentActivityReward(h,rewardId)));
+            || validParentActivityReward(h,rewardId))));
         allow update: if isParent(h) && (
           validParentGameRewardRevocation()
           || validParentPokemonReleaseReward(h,rewardId));
