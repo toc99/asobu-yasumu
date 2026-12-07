@@ -880,11 +880,11 @@ service cloud.firestore {
     function dailyStart(p) { return p.activeStart>0?p.activeStart:p.videoStartedAt.toMillis(); }
     function dailyStored(p,t) { let m=p.get('dailyPlayUsage',{}); return m.get('day',-1)==videoDay(t)?m.get('usedMs',0):0; }
     function dailyPauseToday(p,t) { let m=p.get('dailyPlayPause',{}); return m.get('day',-1)==videoDay(t)?m.get('usedMs',0):0; }
-    function dailyCharge(p,start,end,duration) {
+    function dailyCharge(p,start,end,elapsedMs) {
       let boundary=videoDayStart(end);
       let paused=p.get('pauseStartedAt',null);
       let activeEnd=paused is timestamp?videoMin(end,paused.toMillis()):end;
-      return start>=boundary?duration:videoMin(duration,videoMax(0,activeEnd-boundary-dailyPauseToday(p,end)));
+      return start>=boundary?elapsedMs:videoMin(elapsedMs,videoMax(0,activeEnd-boundary-dailyPauseToday(p,end)));
     }
     function dailyPaused(p,end) { return p.get('pauseCount',0)>0?pauseMsAtEnd(p,end):0; }
     function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
