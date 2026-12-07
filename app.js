@@ -1777,8 +1777,8 @@ function renderHonestyAdmin(){
     const p=model.profiles[id],s=lastCorrectableSession(id),blocked=rewardSuspended(p);
     const previous=Number(p.cheatStrikeCount)||0;
     const count=recentCheatCount(p);
-    const canApply=!!s&&s.edited!==true&&Number.isFinite(s.end)&&s.end<=Date.now()&&canOperate();
-    const canRestore=!!s&&p.cheatLastSessionId===s.sid && !!p.cheatPenaltyPrevious;
+    const canApply=!isDailyMode(p)&&!!s&&s.edited!==true&&Number.isFinite(s.end)&&s.end<=Date.now()&&canOperate();
+    const canRestore=!isDailyMode(p)&&!!s&&p.cheatLastSessionId===s.sid && !!p.cheatPenaltyPrevious;
     const note=!s?'最後のゲーム終了履歴がありません。':
       `最後の終了申告：${dateTime(s.end)} ／ ${brief(s.duration)}${s.edited?'（確認・修正済み）':''}`;
     return `<div class="honesty-person"><div class="honesty-person-info"><strong>${safe(playerLabel(id))}</strong>`+
@@ -1823,6 +1823,7 @@ async function saveHonestyCorrection(event){
       const profRef=refProfile(id),pSnap=await tx.get(profRef);
       if(!pSnap.exists())throw Error('プロフィールがありません。');
       const p=pSnap.data(),sid=p.lastSessionId;
+      if(isDailyMode(p))throw Error('日次上限モードでは終了申告の修正はできません。');
       if(p.activeStart!==0||videoStartedMillis(p)>0||!sid)throw Error('終了申告後の最新ゲーム記録だけ確認できます。');
       const sessionRef=dbApi.doc(sessionsRef(),sid),sSnap=await tx.get(sessionRef);
       if(!sSnap.exists())throw Error('終了履歴を取得できません。');
@@ -1880,6 +1881,7 @@ async function restoreHonestyDecision(id){
       const profRef=refProfile(id),pSnap=await tx.get(profRef);
       if(!pSnap.exists())throw Error('プロフィールがありません。');
       const current=pSnap.data(),prev=current.cheatPenaltyPrevious,sid=current.cheatLastSessionId;
+      if(isDailyMode(current))throw Error('日次上限モードでは判定解除はできません。');
       if(!prev||sid!==current.lastSessionId||current.activeStart!==0||videoStartedMillis(current)>0)
         throw Error('最新の記録が変わったため、自動解除できません。');
       const sessionRef=dbApi.doc(sessionsRef(),sid),sSnap=await tx.get(sessionRef);
@@ -1993,7 +1995,7 @@ function checkVideoNotices(now=Date.now()){
     videoNoticeSent.add(key);
     if(previous===key)continue;
     try{localStorage.setItem(storageKey,key);}catch{}
-    showRestNotice(`${playerLabel(id)}：動画の時間だよ！`,`今日の動画時間を使い切りました。動画を終わろう。`,`video-${id}-${due}`);
+    showRestNotice(`${playerLabel(id)}：動画の時間だよ！`,isDailyMode(p)&&dailyPlayRemaining(p,now)<=0?'今日の利用時間を使い切りました。動画を終わろう。':'今日の動画時間を使い切りました。動画を終わろう。',`video-${id}-${due}`);
   }
 }
 // v3.17.0: 保護者承認制の例外利用。以前の休憩残量を消さず次回に繰り越す。
@@ -2518,11 +2520,11 @@ function renderParentDashboard(now=Date.now()){
     const p=model.profiles[id]||playerBase(id),st=status(p,now);
     const names={playing:'ゲーム中',watching:'動画中',resting:'休憩中',ready:'あそべる'};
     if(isPlayPaused(p))names[st]='一時停止中';
-    const state=names[st]||'確認中';
+    const state=st==='ready'&&isDailyMode(p)&&dailyPlayRemaining(p,now)<=0?'本日の上限到達':names[st]||'確認中';
     const e=p.restException;
     const restOverrideControl=st==='resting'?`<button type="button" class="btn outline" data-rest-override="${id}" ${busy||!canOperate()?'disabled':''}>残り休憩時間を上書き</button>`:'';
     const exceptionControl=st==='resting'&&!isDailyMode(p)?`<button type="button" class="btn outline" data-rest-exception-grant="${id}" ${busy||!canOperate()?'disabled':''}>🎟️ 特例で遊ぶことを許可</button>`+(e?.state==='offered'?`<button type="button" class="btn outline" data-rest-exception-cancel="${id}">未使用の特例を取り消す</button>`:''):exceptionActive(p)?'<small>🎟️ 保護者承認の特例利用中（終了後に休憩を繰り越し）</small>':'';
-    const detail=st==='resting'?`残り ${brief(waitingRemaining(p,now))}`:st==='playing'?`開始から ${brief(gameDuration(p,now))}`:st==='watching'?`視聴時間 ${brief(videoElapsed(p,now))}`:'ゲーム・動画を開始できます';
+    const detail=st==='resting'?`残り ${brief(waitingRemaining(p,now))}`:st==='playing'?`開始から ${brief(gameDuration(p,now))}`:st==='watching'?`視聴時間 ${brief(videoElapsed(p,now))}`:isDailyMode(p)&&dailyPlayRemaining(p,now)<=0?'今日の利用時間を使い切りました':'ゲーム・動画を開始できます';
     const carry=nightCarryoverInfo(p,now);
     const retroControl=!isDailyMode(p)&&(st==='playing'||st==='ready')?`<button type="button" class="btn outline" data-retro-start="${id}" ${busy||!canOperate()?'disabled':''}>開始時刻を${st==='playing'?'修正':'後から入力'}</button>`:'';
     return `<article class="ui-person-summary ${id}"><div class="parent-person-head"><strong>${safe(playerLabel(id))}</strong><span class="ui-person-state ${st}">${state}</span></div><div class="parent-person-time">${safe(detail)}</div>${carry?`<small class="night-carryover-summary">${safe(carry.message)}</small>`:''}<small>今日の合計 ${brief(todayTotal(id,now))}</small>${isDailyMode(p)?`<small>日次上限 ${dailyPlayLimit(p)}分／残り ${hms(dailyPlayRemaining(p,now))}</small>`:''}${exceptionActive(p)?'<small>特例利用中（終了後に休憩を繰り越し）</small>':''}<details class="parent-person-actions" data-home-actions="${id}" ${opened.has(id)?'open':''}><summary>その他の操作</summary><div>${restOverrideControl}${exceptionControl}${retroControl}<button type="button" class="btn outline" data-parent-view="home" data-focus-target="players">時間の詳細・調整</button></div></details></article>`;
@@ -2551,6 +2553,8 @@ function updatePlayerTimes(now=Date.now()){
     if(line){
       if(st==='playing'||st==='watching'){
         line.textContent=(paused?'⏸️ 計測は一時停止中 ／ ':'')+stopForecastText(p,now,st,junior);
+      }else if(st==='ready'&&isDailyMode(p)&&dailyPlayRemaining(p,now)<=0){
+        line.textContent='今日の利用時間を使い切ったよ。明日また遊ぼう。';
       }else if(junior){
         line.textContent=st==='resting'?`あと ${brief(waitingRemaining(p,now))} おやすみ${restWasOverridden(p)?'（おうちの人が調整）':''}`:'ゲームを はじめられるよ！';
       }else{
