@@ -888,7 +888,18 @@ service cloud.firestore {
     }
     function dailyPaused(p,end) { return p.get('pauseCount',0)>0?pauseMsAtEnd(p,end):0; }
     function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
-    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<p.dailyLimitMinutes*60000; }
+    function dailyPenaltyForDay(p,day) {
+      let prev=p.get('dailyRewardHistory',{}).get(string(day-1),{}).get('nextPenaltyMinutes',0);
+      let cap=int(math.floor(p.dailyLimitMinutes / 4));
+      let capped=prev>30?30:prev;
+      return prev==0||p.get('dailyPenaltyWaivedDay',-1)==day?0:(capped>cap?cap:capped);
+    }
+    function dailyEffectiveLimit(p,day) { return p.dailyLimitMinutes-dailyPenaltyForDay(p,day); }
+    function dailyNextPenalty(used,limit,base) {
+      let extra=used-limit*60000;
+      return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),videoMin(30,int(math.floor(base / 4))));
+    }
+    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyEffectiveLimit(p,videoDay(t))*60000; }
     function dailyResetPause() { return {'day':-1,'usedMs':0}; }
     function dailyVideoConfigured(h) { return get(/databases/$(database)/documents/households/$(h)/settings/main).data.get('videoLimitMinutes',30); }
     function dailyValidTime(t,now) { return t is int&&t>=now-60000&&t<=now+60000&&videoDay(t)==videoDay(now); }
@@ -946,8 +957,7 @@ service cloud.firestore {
       return n.updatedAt==request.time&&dailyCleanPause(n)&&n.get('cycleUsedMs',0)==0&&n.get('cycleVideoUsedMs',0)==0
         &&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==dailyStored(p,now)+d.dailyChargeMs
         &&dailyVideoLedger(p,n,now,d.activityType=='video'?d.dailyChargeMs:0,n.get('videoStartedAt',null) is timestamp,c)
-        &&(d.transition?(dailyConfigured(p)&&n.dailyPlayUsage.usedMs<p.dailyLimitMinutes*60000
-          &&n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
+        &&(d.transition?(n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
           &&n.restStart==p.restStart&&n.restUntil==p.restUntil&&n.lastDuration==p.lastDuration
           &&(d.activityType=='game'?dailyVideoStartShape(n,c):dailyGameStartShape(n,now)))
           :(dailyIdleShape(n)&&n.lastSessionId==sid&&sid!=p.get('lastSessionId','')
@@ -968,7 +978,8 @@ service cloud.firestore {
       let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
       return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
         && n.updatedAt==request.time && dailyMode(n)
-        && (d.transition ? (n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
+        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyEffectiveLimit(p,videoDay(request.time.toMillis()))*60000
+          && n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
         ;
     }
@@ -996,8 +1007,14 @@ service cloud.firestore {
       let active=dailyRewardActivePart(p,day);
       let used=dailyStored(p,at)+active;
       let video=dailyVideoStored(p,at)+(p.activeStart==0&&p.get('videoStartedAt',null) is timestamp?active:0);
-      return {'usedMs':used,'videoMs':video,'limitMinutes':p.dailyLimitMinutes,
-        'eligible':day>=p.dailyRewardFromDay&&used<=p.dailyLimitMinutes*60000};
+      let penalty=dailyPenaltyForDay(p,day);
+      let limit=p.dailyLimitMinutes-penalty;
+      let enabled=p.get('dailyPenaltyEnabled',false)==true;
+      let eligible=day>=p.dailyRewardFromDay&&used<=limit*60000;
+      return enabled||penalty>0?
+        {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible,'baseLimitMinutes':p.dailyLimitMinutes,
+          'penaltyMinutes':penalty,'nextPenaltyMinutes':enabled?dailyNextPenalty(used,limit,p.dailyLimitMinutes):0}:
+        {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible};
     }
     function dailyRewardAdvance() {
       let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
@@ -1015,7 +1032,10 @@ service cloud.firestore {
     function dailyRewardParentChange() {
       let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
       let entering=!dailyMode(p)&&dailyMode(n);
-      return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes']))
+      return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes','dailyPenaltyEnabled','dailyPenaltyWaivedDay']))
+        &&n.get('dailyPenaltyEnabled',false) is bool
+        &&(!n.diff(p).affectedKeys().hasAny(['dailyPenaltyWaivedDay']) || (dailyMode(p)&&dailyMode(n)&&n.dailyPenaltyWaivedDay==today&&dailyPenaltyForDay(p,today)>0
+          &&n.diff(p).affectedKeys().hasOnly(['dailyPenaltyWaivedDay','updatedAt'])&&n.updatedAt==request.time))
         &&(entering?(n.dailyRewardCursor==today&&n.dailyRewardFromDay==today+1
             &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).addedKeys().size()==0
             &&n.get('dailyRewardHistory',{}).diff(p.get('dailyRewardHistory',{})).changedKeys().size()==0):
@@ -1090,7 +1110,7 @@ service cloud.firestore {
             (d.action in [
                'manual_set','manual_clear','forgotten_end','cheat_confirm',
                'cheat_honest','cheat_restore','start_backdated','start_corrected',
-               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override','daily_parent_stop'
+               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override','daily_parent_stop','daily_penalty_waive'
              ] && auditActionTouchesProfile(h,d))
             || (d.action == 'history_edit' && d.childId in ['older','younger']
               && d.sessionId.size() > 0

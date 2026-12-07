@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyRewardInit,dailyRewardAdvance,dailyRewardDayRecord,dailyRewardCandidates,videoDayIndex,videoDailyPauseReset} from '../video-cycle-policy.js';
+import {dailyPenaltyAmount,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayRemaining,dailyPenaltyPreview,dailyRewardInit,dailyRewardAdvance,dailyRewardDayRecord,dailyRewardCandidates,videoDayIndex,videoDailyPauseReset} from '../video-cycle-policy.js';
 const MIN=60000,DAY=86400000,now=Date.parse('2026-12-07T12:00:00+09:00'),day=videoDayIndex(now),boundary=day*DAY-32400000,ts=t=>({toMillis:()=>t});
 const profile=(patch={})=>({playMode:'daily',dailyLimitMinutes:120,dailyRewardCursor:day-1,dailyRewardFromDay:day-10,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:0},dailyVideoUsage:{day:day-1,usedMs:0},dailyPlayPause:videoDailyPauseReset(),activeStart:0,...patch});
 const roll=(p,t=now)=>{for(let i=0;i<9;i++){const patch=dailyRewardAdvance(p,t);if(!patch)return p;p={...p,...patch};}throw Error('too many rollovers');};
@@ -33,4 +33,38 @@ test('cross-midnight active video and pause are charged only to their actual day
  const p=profile({videoStartedAt:ts(boundary-60*MIN),pauseStartedAt:ts(boundary-10*MIN),pauseCount:2,dailyPlayPause:{day:day-1,usedMs:15*MIN},dailyPlayUsage:{day:day-1,usedMs:50*MIN},dailyVideoUsage:{day:day-1,usedMs:10*MIN}});
  assert.deepEqual(dailyRewardDayRecord(p,day-1),{usedMs:85*MIN,videoMs:45*MIN,limitMinutes:120,eligible:true});
  assert.equal(dailyRewardDayRecord(p,day).usedMs,0);
+});
+
+test('daily excess grace, rounding and both caps',()=>{
+ assert.equal(dailyPenaltyAmount(120*MIN,120,120),0);
+ assert.equal(dailyPenaltyAmount(122*MIN,120,120),0);
+ assert.equal(dailyPenaltyAmount(122*MIN+1,120,120),3);
+ assert.equal(dailyPenaltyAmount(135*MIN,120,120),15);
+ assert.equal(dailyPenaltyAmount(180*MIN,120,120),30);
+ assert.equal(dailyPenaltyAmount(100*MIN,40,40),10);
+ assert.equal(dailyPenaltyAmount(20*MIN,1,1),0);
+});
+test('yesterday excess applies today even before sync; expires without carryover; reduced limit can earn reward',()=>{
+ let p=profile({dailyPenaltyEnabled:true,dailyPlayUsage:{day:day-1,usedMs:135*MIN}});
+ assert.equal(dailyPlayEffectiveLimit(p,now),105);
+ p=roll(p);assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,15);
+ assert.equal(dailyPenaltyMinutes(p,now),15);
+ assert.equal(dailyPlayRemaining(p,now),105*MIN);
+ p={...p,dailyPlayUsage:{day,usedMs:105*MIN}};
+ assert.equal(dailyPenaltyPreview(p,now),0);
+ p=roll(p,now+DAY);assert.equal(p.dailyRewardHistory[day].eligible,true);
+ assert.equal(p.dailyRewardHistory[day].limitMinutes,105);
+ assert.equal(dailyPenaltyMinutes(p,now+DAY),0);
+});
+test('repeated excess uses adjusted limit; waiver, OFF and lower base do not rewrite old records',()=>{
+ const p=roll(profile({dailyPenaltyEnabled:true,dailyPlayUsage:{day:day-1,usedMs:135*MIN}}));
+ assert.equal(dailyPenaltyMinutes({...p,dailyLimitMinutes:40},now),10);
+ assert.equal(dailyPenaltyMinutes({...p,dailyPenaltyWaivedDay:day},now),0);
+ const q={...p,dailyPlayUsage:{day,usedMs:115*MIN}};
+ assert.equal(dailyPenaltyPreview(q,now),10);
+ assert.equal(roll(q,now+DAY).dailyRewardHistory[day].nextPenaltyMinutes,10);
+ assert.equal(roll({...q,dailyPenaltyEnabled:false},now+DAY).dailyRewardHistory[day].nextPenaltyMinutes,0);
+ assert.equal(dailyPenaltyMinutes({...p,dailyPenaltyEnabled:false},now),15);
+ assert.equal(dailyPenaltyMinutes({...p,playMode:'cycle'},now),0);
+ assert.equal(p.dailyRewardHistory[day-1].limitMinutes,120);
 });

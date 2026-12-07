@@ -31,5 +31,5 @@ test('manual selection wired to confirmation and transaction, penalty stays one'
  assert.match(app,/data-pokemon-release-count/);
  assert.match(app,/count:selected.length/);
  assert.match(parent,/所持ポケモンから1〜5匹/);
- assert.match(sw,/pokemon-release-policy\.js\?v=3\.36\.0/);
+ assert.match(sw,/pokemon-release-policy\.js\?v=3\.37\.0/);
 });

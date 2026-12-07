@@ -1,6 +1,6 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {effectivePausedMillis} from './pause-timing.js';
-import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayLimit} from './video-cycle-policy.js';
+import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
 export const MIN=60000, DAY=86400000, JST=32400000;
@@ -109,7 +109,8 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    const daily=!game&&(p.dailyVideoUsage||p.videoDailyPause);
    const originalDue=daily?dailyVideoDeadline(p,dailyVideoLimit(settings),now):start+duration+pausedMs;
    const combined=isDailyMode(p);
-   const due=combined?Math.min(originalDue,dailyPlayDeadline(p,now)):originalDue;
+   const quotaDue=combined?dailyPlayDeadline(p,now):0;
+   const due=combined?Math.min(originalDue,quotaDue):originalDue;
    const dueSession=(daily||combined)?session+':day:'+videoDayIndex(now):session;
    add(mode+'Start',session,game?(stamp(p.startedAt)||start):start,name+'、'+word+'を開始したよ。',30000);
    if(!paused){
@@ -120,9 +121,23 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
      add(mode+'Elapsed',session+':'+hours,milestone,name+'、'+word+'を始めてから'+hours+'時間が経ったよ。',120000);
     }
     const warn=Number(c.warningMinutes)*MIN;
-    if((combined?Math.min(dailyPlayLimit(p)*MIN,daily?dailyVideoLimit(settings)*MIN:duration):daily?dailyVideoLimit(settings)*MIN:duration)>warn)add(mode+'Warning',dueSession,due-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
-    add(mode+'Due',dueSession,due,name+'、'+word+'のお知らせ時間だよ。終わる準備をしよう。');
-    add('forgotten',dueSession,due+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
+    if(!combined||originalDue<quotaDue){
+     if((daily?dailyVideoLimit(settings)*MIN:duration)>warn && (!combined||originalDue-warn<quotaDue))add(mode+'Warning',dueSession,originalDue-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
+     add(mode+'Due',dueSession,originalDue,name+'、'+word+'のお知らせ時間だよ。終わる準備をしよう。');
+     if(!combined||originalDue+Number(c.forgottenMinutes)*MIN<quotaDue)add('forgotten',dueSession,originalDue+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
+    }
+    if(combined){
+     const key=id+':quota:'+videoDayIndex(now);
+     const quota=dailyPlayEffectiveLimit(p,now)*MIN;
+     for(const m of [10,5,1])if(quota>=m*MIN&&quotaDue-m*MIN>=start)
+      add(mode+'Warning',key+':'+m,quotaDue-m*MIN,name+'、今日の利用時間はあと'+m+'分だよ。終わる準備をしよう。');
+     add(mode+'Due',key,quotaDue,name+'、今日の利用時間はおしまい。ゲームや動画を終わろう。');
+     for(const m of [5,30]){
+      const penalty=dailyPenaltyPreview(p,now);
+      const message=m===30?'今日の上限を30分過ぎています。おうちの人と利用時間を確認してね。':penalty?'今日の時間を5分過ぎているよ。明日の利用時間が短くなるよ。今終わろう。':'今日の時間を5分過ぎているよ。今終わろう。';
+      if(dailyPlayExcess(p,now)>=m*MIN)add('forgotten',key+':over:'+m,quotaDue+m*MIN,name+'、'+message);
+     }
+    }
    }
   }else{
    const due=restDeadline(p,settings),startRest=Number(p.restStart)||0;
@@ -165,8 +180,8 @@ export function allDoneEvents(rows,profiles){
 export function rewardEvents(id,r,profiles){
  const out=[],pokemon=rewardEvent(id,r,profiles);
  if(pokemon)out.push(pokemon);
- if(r?.kind==='rest_completed'&&!r.revoked&&['older','younger'].includes(r.childId))
-  out.push({childId:r.childId,type:'xp',key:'game-xp:'+id,at:stamp(r.claimedAt),text:label(r.childId,profiles[r.childId])+'、ゲームと休憩のごほうびで相棒の経験値を5ポイント獲得したよ。'});
+ if(['rest_completed','daily_limit_completed'].includes(r?.kind)&&!r.revoked&&['older','younger'].includes(r.childId))
+  out.push({childId:r.childId,type:'xp',key:'game-xp:'+id,at:stamp(r.claimedAt),text:label(r.childId,profiles[r.childId])+'、'+(r.kind==='daily_limit_completed'?'時間の約束':'ゲームと休憩')+'のごほうびで相棒の経験値を5ポイント獲得したよ。'});
  return out;
 }
 export function eligibleNotice(e,c,now=Date.now(),maxAge=60000){
