@@ -2071,6 +2071,7 @@ service cloud.firestore {
             ? validDailyModeFinish(h,playerId) : true)
           ) : (isKid(h) && (
           request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardLastClaimDay']) ? validDailyRewardProfileClaim(h,playerId) : (
+          request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex']) ? validKidRewardProfileUpdate(h,playerId) : (
           (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
           // Check morning rest resume before the general update validators to keep
           // this narrow operation within Firestore's expression evaluation budget.
@@ -2099,9 +2100,7 @@ service cloud.firestore {
           || validV33UndoStart()
           || validV33UndoEnd(h, playerId)
           || validKidManualRestUpdate(h, playerId)
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex'])
-              && validKidRewardProfileUpdate(h, playerId))
-          ))))) && playerId in ['older','younger'];
+          )))))) && playerId in ['older','younger'];
         allow delete: if false;
       }
       match /sessions/{sid} {
