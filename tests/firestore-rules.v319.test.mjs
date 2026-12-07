@@ -65,12 +65,12 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
     assert.equal(data.videoDurationMinutes,30);
   });
 
-  async function switchVideoToGame(h,undercount=false){
+  async function switchVideoToGame(h,undercount=false,paused=false){
     const t=Date.now(),started=t-5*MIN;
-    await seed(h,{videoStartedAt:Timestamp.fromMillis(started),videoDurationMinutes:30});
+    await seed(h,{videoStartedAt:Timestamp.fromMillis(started),videoDurationMinutes:30,...(paused?{pauseStartedAt:Timestamp.fromMillis(t-2*MIN),pauseCount:1,pauseTotalMs:0}:{})});
     const db=kid.firestore(),ref=doc(db,'households',h,'profiles','older'),sid='switch-video-game';
     return runTransaction(db,async tx=>{
-      const snap=await tx.get(ref),p=snap.data(),start=p.videoStartedAt.toMillis(),end=Date.now(),duration=end-start;
+      const snap=await tx.get(ref),p=snap.data(),start=p.videoStartedAt.toMillis(),end=Date.now(),pauseMs=paused?end-p.pauseStartedAt.toMillis():0,duration=end-start-pauseMs;
       tx.update(ref,{
         videoStartedAt:null,videoDurationMinutes:0,activeStart:end,deviceId:'sw1',
         dailyVideoUsage:dailyVideoUsageAfter(p,end,dailyVideoContribution(p,start,end,duration)),
@@ -80,7 +80,7 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
       });
       tx.set(doc(db,'households',h,'sessions',sid),{
         childId:'older',start,end,duration,activityType:'video',deviceId:'video',
-        transition:true,exceptionPlay:false,pauseMs:0,pauseCount:0,
+        transition:true,exceptionPlay:false,pauseMs,pauseCount:paused?1:0,
         createdAt:serverTimestamp(),createdBy:'kid-user',edited:false
       });
     });
@@ -90,6 +90,11 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){
     const data=(await getDoc(doc(kid.firestore(),'households','v319-video-carry','profiles','older'))).data();
     assert.ok(data.cycleVideoUsedMs>=5*MIN);
     assert.equal(data.cycleUsedMs,data.cycleVideoUsedMs);
+  });
+  test('一時停止中の動画からゲームへ直接切替し、停止時間を除く',async()=>{
+    await assertSucceeds(switchVideoToGame('v335-paused-video-switch',false,true));
+    const p=(await getDoc(doc(kid.firestore(),'households','v335-paused-video-switch','profiles','older'))).data();
+    assert.equal(p.pauseStartedAt,null);assert.equal(p.pauseCount,0);assert.equal(p.cycleVideoUsedMs,3*MIN);assert.equal(p.dailyVideoUsage.usedMs,3*MIN);
   });
   test('動画利用時間を少なく申告する改ざんを拒否する',async()=>{
     await assertFails(switchVideoToGame('v319-video-tamper',true));

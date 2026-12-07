@@ -22,7 +22,7 @@ export function nextVideoUseMs(previousVideoMs,segmentMs,segmentWasVideo){
 const DAY=86400000,JST=32400000;
 export const videoDayIndex=now=>Math.floor((now+JST)/DAY);
 export const videoDayStart=now=>videoDayIndex(now)*DAY-JST;
-const stamp=v=>Number(v?.toMillis?.())||0;
+const stamp=v=>Math.floor(Number(v?.toMillis?.())||0);
 const nonnegative=v=>Number.isSafeInteger(v)&&v>=0?v:0;
 export const videoDailyPauseReset=()=>({day:-1,usedMs:0});
 export function dailyVideoRecorded(p,now){

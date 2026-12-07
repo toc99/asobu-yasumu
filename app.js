@@ -239,7 +239,7 @@ function waitingRemaining(p,now=Date.now()){
 }
 
 /* v3.12.4: 一時停止の累積はFirestoreに保存。休憩の計測は終了した時点で開始する。 */
-function pauseStartedMillis(p){return stampMillis(p?.pauseStartedAt);}
+function pauseStartedMillis(p){return Math.floor(stampMillis(p?.pauseStartedAt));}
 function isPlayPaused(p){return pauseStartedMillis(p)>0&&(Number(p?.activeStart)>0||videoStartedMillis(p)>0);}
 function totalPausedMillis(p,now=Date.now()){
   // No pauses in this session => never inherit a stale pauseTotalMs from a previous session.
@@ -1969,7 +1969,7 @@ function renderVideoAction(id,p,now=Date.now()){
   const remaining=Math.max(0,due-now),overdue=now>=due;
   const label=paused?`一時停止中・残り ${hms(remaining)}`:overdue?'時間になったよ！':`あと ${hms(remaining)}`;
   const nativeAction=!isParentPage&&!paused&&!overdue?`<a class="btn video-shortcut" href="${safe(videoShortcutUrl(Math.max(1,Math.ceil(remaining/MIN))))}" aria-label="iPadの標準タイマーを残り${Math.max(1,Math.ceil(remaining/MIN))}分で設定する">🔔 iPadの通知タイマーをセット</a>`:'';
-  const switchAction=!isParentPage&&!paused?`<button type="button" class="btn outline" data-switch-mode="${id}:game" ${busy||!canOperate()?'disabled':''}>🎮 ゲームにきりかえる</button>`:'';
+  const switchAction=!isParentPage?`<button type="button" class="btn outline" data-switch-mode="${id}:game" ${busy||!canOperate()?'disabled':''}>🎮 ゲームにきりかえる</button>`:'';
   const stopAction=!isParentPage?`<button type="button" class="btn outline video-stop" data-video-stop="${id}" ${busy||!canOperate()?'disabled':''}>${junior?'⏹️ どうがを やめたよ':'⏹️ 動画をおわる'}</button>`:'';
   const pauseAction=!isParentPage?`<button type="button" class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()||(paused&&videoExhausted)?'disabled':''}>${paused?'▶️ 動画を再開':'⏸️ 動画を一時停止'}</button>`:'';
   return `<div class="video-box ${paused?'video-paused':overdue?'video-overdue':''}"><div class="video-head">${junior?'📺 どうがを みているよ':'📺 動画を見ているよ'} <small>1日の動画上限${minutes}分</small></div>`+
@@ -2096,7 +2096,7 @@ async function startVideo(id){return runLocked(async()=>{
 async function switchUseMode(id,nextMode){
   if(isParentPage||!ids.includes(id)||!['game','video'].includes(nextMode))return;
   const current=model.profiles[id];
-  if(!current||isPlayPaused(current))return toast('切り替える前に一時停止を解除してください。');
+  if(!current)return;
   if(nextMode==='video'&&videoDayRemaining(current)<=0)return toast('今日の動画時間を使い切りました。明日また見よう。');
   if(nextMode==='video'&&!current.activeStart || nextMode==='game'&&!videoStartedMillis(current))return;
   if(!confirm(playerLabel(id)+'：'+(nextMode==='video'?'ゲームから動画':'動画からゲーム')+'に切り替えますか？\n切替では休憩は発生せず、最後にまとめて休みます。'))return;
@@ -2106,7 +2106,7 @@ async function switchUseMode(id,nextMode){
       const [profileSnap,settingsSnap]=await Promise.all([tx.get(ref),tx.get(refSettings())]);
       if(!profileSnap.exists())throw Error('子どもの記録がありません。');
       const p=profileSnap.data();
-      if(isPlayPaused(p))throw Error('先に一時停止を解除してください。');
+
       if(nextMode==='video'&&!p.activeStart||nextMode==='game'&&!videoStartedMillis(p))throw Error('切替元の利用記録がありません。');
       const end=Date.now(),prior=baselineAt(baseline,end),configured=dailyVideoLimit(settingsSnap.data());
       if(nextMode==='video'&&videoDayRemaining(p,end,configured,prior)<=0)throw Error('今日の動画時間を使い切りました。明日また見よう。');
@@ -2191,7 +2191,7 @@ function renderPlayers(now=Date.now()){
     const actionText=st==='resting'&&exceptionOffer(p,now)?'🎟️ とくべつに あそぶ':junior?(st==='playing'?'🛑 ゲームを やめたよ':st==='watching'?'📺 どうがを みているよ':st==='resting'?'💤 いまは おやすみ':'▶️ ゲームを はじめる'):(st==='playing'?'🛑 ゲームをおわる':st==='watching'?'🎬 動画を視聴中':st==='resting'?'💤 おやすみ中':'▶️ ゲームをはじめる');
     const actions=isParentPage?'':`<button class="action ${st==='playing'?'stop':''}" data-action="${st==='playing'?'end':'start'}" data-child="${id}" ${(st==='resting'&&!exceptionOffer(p,now))||st==='watching'||busy||!canOperate()?'disabled':''}>${actionText}</button>`;
     const videoQuotaReached=videoDayRemaining(p,now)<=0;
-    const modeSwitch=!isParentPage&&st==='playing'&&!paused?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':''}`:'';
+    const modeSwitch=!isParentPage&&st==='playing'?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':''}`:'';
     const pauseAction=!isParentPage&&st==='playing'?`<button class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()?'disabled':''}>${paused?'▶️ ゲームを再開':'⏸️ ゲームを一時停止'}</button>`:'';
     const pausedNote=paused?`<div class="play-paused-note" role="status">一時停止中：この時間はゲーム・動画の利用時間に含まれません。必ず実機も止めてください。</div>`:'';
     const recordTime=p.manualRestSetAt?.toMillis?.()||0;

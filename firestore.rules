@@ -710,7 +710,6 @@ service cloud.firestore {
           'activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
           'pauseStartedAt','pauseTotalMs','pauseCount','cycleUsedMs','cycleVideoUsedMs','lastSwitchSessionId','dailyVideoUsage','videoDailyPause','updatedAt'
         ])
-        && prev.get('pauseStartedAt',null)==null
         && next.get('pauseStartedAt',null)==null
         && next.get('pauseTotalMs',0)==0 && next.get('pauseCount',0)==0
         && next.updatedAt==request.time
@@ -764,7 +763,6 @@ service cloud.firestore {
         && d.createdAt==request.time && d.createdBy==request.auth.uid && d.edited==false
         && prev!=null && after!=null
         && prev.data.get('pauseCount',0)==d.pauseCount
-        && prev.data.get('pauseStartedAt',null)==null
         && d.exceptionPlay==hasActiveRestException(prev.data)
         && after.data.lastSwitchSessionId==sid
         && after.data.get('cycleUsedMs',0)==prev.data.get('cycleUsedMs',0)+d.duration
