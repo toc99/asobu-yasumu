@@ -33,7 +33,7 @@ test('ongoing paused activity and midnight history preserve the existing prorate
  assert.deepEqual(totals[6][0],{game:40*MIN,video:20*MIN,total:60*MIN});
  assert.deepEqual(totals[6][1],{game:0,video:20*MIN,total:20*MIN});
 });
-test('weekday labels and rendering include individual totals, game/video breakdown and daily combined total',()=>{
+test('weekday labels and rendering include individual totals and game/video breakdown but not a combined total',()=>{
  const h=setup([segment('older',at(7,8),at(7,9),60*MIN,'game'),segment('older',at(7,10),at(7,10,30),30*MIN,'video')]);
  assert.equal(h.reportDateLabel(at(7)),'12/7(月)');
  assert.equal(h.reportDateLabel(new Date(2026,10,30).getTime()),'11/30(月)');
@@ -43,7 +43,9 @@ test('weekday labels and rendering include individual totals, game/video breakdo
  assert.match(h.root.innerHTML,/week-segment video/);
  assert.match(h.root.innerHTML,/ゲーム 60分 ／ 動画 30分/);
  assert.match(h.root.innerHTML,/olderの合計 90分/);
- assert.match(h.root.innerHTML,/2人合計<\/small><strong>90分/);
+ assert.doesNotMatch(h.root.innerHTML,/2人合計|class="week-total"/);
+ assert.doesNotMatch(css,/\.week-total\b/);
+ assert.match(css,/\.week-row\{grid-template-columns:80px minmax\(0,1fr\);gap:10px/);
  assert.equal((h.root.innerHTML.match(/class="track week-stacked/g)||[]).length,14);
  assert.match(app,/reportDateLabel\(stats\.days\[i\]\)/);
  assert.doesNotMatch(read('parent.html'),/週間レポートと達成バッジ/);

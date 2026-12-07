@@ -57,13 +57,13 @@ test('backup tools clearly distinguish private full export and minimal activity 
   assert.match(parent,/活動実績JSONには氏名・生年月日を含みません/);
 });
 
-test('release and service worker use the same v3.35.2',()=>{
-  assert.match(release,/APP_VERSION = 'v3\.35\.2'/);
-  assert.match(kid,/v3\.35\.2/);
-  assert.match(parent,/v3\.35\.2/);
-  assert.match(sw,/asobu-yasumu-v3-35-2-usage-breakdown/);
-  assert.match(sw,/style\.css\?v=3\.35\.2/);
-  assert.match(sw,/app\.js\?v=3\.35\.2/);
+test('release and service worker use the same v3.35.3',()=>{
+  assert.match(release,/APP_VERSION = 'v3\.35\.3'/);
+  assert.match(kid,/v3\.35\.3/);
+  assert.match(parent,/v3\.35\.3/);
+  assert.match(sw,/asobu-yasumu-v3-35-3-individual-usage/);
+  assert.match(sw,/style\.css\?v=3\.35\.3/);
+  assert.match(sw,/app\.js\?v=3\.35\.3/);
 });
 
 test('records tab prioritizes play history over release notes',()=>{
