@@ -1,19 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.2';
-import {effectivePausedMillis} from './pause-timing.js?v=3.35.2';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.2';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.2';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.35.2';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.2';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.2';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.2';
-import {setupFeedback} from './feedback.js?v=3.35.2';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.2';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.2';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.3';
+import {effectivePausedMillis} from './pause-timing.js?v=3.35.3';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.3';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.3';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.35.3';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.3';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.3';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.3';
+import {setupFeedback} from './feedback.js?v=3.35.3';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.3';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.3';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.2';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.3';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -2327,13 +2327,13 @@ function renderWeek(){
   const max=Math.max(15*MIN,...totals.flat().map(v=>v.total));
   const legend=ordered.map(id=>`<span class="week-legend-person"><strong>${safe(playerLabel(id))}</strong><i class="week-swatch ${themeFor(model.profiles[id])} game" aria-hidden="true"></i>ゲーム<i class="week-swatch ${themeFor(model.profiles[id])} video" aria-hidden="true"></i>動画</span>`).join('');
   root.innerHTML=`<div class="chart-legend week-legend">${legend}</div>`+days.map((d,i)=>{
-    const label=reportDateLabel(d),t=totals[i],sum=t.reduce((n,v)=>n+v.total,0);
+    const label=reportDateLabel(d),t=totals[i];
     const bars=t.map((v,j)=>{
       const id=ordered[j],theme=themeFor(model.profiles[id]),name=safe(playerLabel(id));
       const breakdown='ゲーム '+brief(v.game)+' ／ 動画 '+brief(v.video);
       return `<div class="week-person"><div class="track week-stacked ${theme}" role="img" aria-label="${name}：${safe(breakdown)}"><i class="week-segment game" style="width:${v.game/max*100}%"></i><i class="week-segment video" style="width:${v.video/max*100}%"></i></div><strong class="week-person-total" aria-label="${name}の合計 ${safe(brief(v.total))}">${safe(brief(v.total))}</strong><small class="week-breakdown">${safe(breakdown)}</small></div>`;
     }).join('');
-    return `<div class="week-row"><div class="week-label">${safe(label)}</div><div class="week-bars">${bars}</div><div class="week-total"><small>2人合計</small><strong>${safe(brief(sum))}</strong></div></div>`;
+    return `<div class="week-row"><div class="week-label">${safe(label)}</div><div class="week-bars">${bars}</div></div>`;
   }).join('');
 }
 function daySessions(){const start=selectedDay,end=addDays(start,1);const arr=[...model.sessions];const now=Date.now();for(const id of ids){const p=model.profiles[id];if(p?.activeStart>0)arr.push({sid:'active-'+id,childId:id,start:p.activeStart,end:now,duration:gameDuration(p,now),pauseMs:totalPausedMillis(p,now),deviceId:p.deviceId,ongoing:true});
@@ -3239,7 +3239,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.35.2').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.35.3').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
