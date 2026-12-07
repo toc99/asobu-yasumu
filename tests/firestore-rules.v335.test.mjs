@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc,setDoc,updateDoc,getDoc,runTransaction,serverTimestamp,Timestamp,deleteDoc} from 'firebase/firestore';
-import {dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,dailyVideoUsageAfter,videoDayIndex,videoDailyPauseReset} from '../video-cycle-policy.js';
+import {dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,dailyVideoUsageAfter,videoDayIndex,videoDailyPauseReset,dailyRewardAdvance,dailyRewardInit} from '../video-cycle-policy.js';
 const MIN=60000;
 if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{skip:true},()=>{});}else{
  const env=await initializeTestEnvironment({projectId:'demo-asobu-v316',firestore:{host:'127.0.0.1',port:8080,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
@@ -97,4 +97,78 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(updateDoc(ref(kid,h),{pauseStartedAt:null,pauseTotalMs:at-p.pauseStartedAt.toMillis(),dailyPlayPause:dailyPlayPauseAfterResume(p,at),updatedAt:serverTimestamp()}));
   await assertSucceeds(finish(h,{db:parent,actor:'parent-user'}));
  });
+ async function advanceReward(h,modify=x=>x,db=kid){
+  return runTransaction(db,async tx=>{
+   const p=(await tx.get(ref(db,h))).data(),patch=dailyRewardAdvance(p,Date.now());
+   if(!patch)throw Error('No reward rollover');
+   tx.update(ref(db,h),{...modify(patch),updatedAt:serverTimestamp()});
+  });
+ }
+ const inv=(db,h,id='older')=>doc(db,'households',h,'pokemonInventory',id);
+ const reward=(db,h,day,id='older')=>doc(db,'households',h,'rewards',id+'_'+day);
+ async function seedRewardInventory(h){
+  await env.withSecurityRulesDisabled(async c=>setDoc(inv(c.firestore(),h),{owned:{},reserved:{},seen:{},version:1,updatedAt:Timestamp.now(),buddyId:'',experience:{},bankedXp:0,evolutionLog:{}}));
+ }
+ async function claimDaily(h,day,{xp=5,patch={},no=25}={}){
+  return runTransaction(kid,async tx=>{
+   const p=(await tx.get(ref(kid,h))).data(),i=(await tx.get(inv(kid,h))).data(),rec=p.dailyRewardHistory?.[day]||{limitMinutes:60,usedMs:0,videoMs:0};
+   const rr=reward(kid,h,day);
+   tx.update(ref(kid,h),{dailyRewardLastClaimDay:day,updatedAt:serverTimestamp()});
+   tx.update(inv(kid,h),{owned:{...i.owned,[no]:rr.id},seen:{...i.seen,[no]:true},version:i.version+1,bankedXp:i.bankedXp+xp,updatedAt:serverTimestamp()});
+   tx.set(rr,{childId:'older',dayIndex:day,kind:'daily_limit_completed',catalogVersion:3,pokemonNo:no,claimedBy:'kid-user',claimedAt:serverTimestamp(),limitMinutes:rec.limitMinutes,usedMs:rec.usedMs,videoMs:rec.videoMs,...patch});
+  });
+ }
+ test('daily rewards cannot be forged or bypassed by an old client; zero-use day earns exactly one reward and 5 XP',async()=>{
+  const h='v336-zero',day=videoDayIndex(Date.now());
+  await seed(h,{dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:0},dailyVideoUsage:{day:day-1,usedMs:0}});
+  await seedRewardInventory(h);
+  await assertFails(start(h));
+  await assertFails(updateDoc(ref(parent,h),{dailyLimitMinutes:90,updatedAt:serverTimestamp()}));
+  await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{[day-1]:{usedMs:0,videoMs:0,limitMinutes:99,eligible:true}}})));
+  await assertSucceeds(advanceReward(h));
+  await assertFails(claimDaily(h,day));
+  await assertFails(claimDaily(h,day-1,{xp:0}));
+  await assertFails(claimDaily(h,day-1,{xp:10}));
+  await assertFails(claimDaily(h,day-1,{patch:{usedMs:1}}));
+  await assertSucceeds(claimDaily(h,day-1));
+  const p=(await getDoc(inv(kid,h))).data();assert.equal(p.bankedXp,5);assert.equal(p.owned['25'],'older_'+(day-1));
+  await assertFails(claimDaily(h,day-1,{no:26}));
+  await assertSucceeds(start(h));
+ });
+ test('over-limit day is rejected; exact limit and immutable limit snapshot qualify',async()=>{
+  const day=videoDayIndex(Date.now()),h='v336-over';
+  await seed(h,{dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:60*MIN+1}});
+  await seedRewardInventory(h);await assertSucceeds(advanceReward(h));
+  await assertFails(claimDaily(h,day-1));
+  await assertSucceeds(updateDoc(ref(parent,h),{dailyLimitMinutes:90,updatedAt:serverTimestamp()}));
+  await assertFails(claimDaily(h,day-1));
+  const h2='v336-exact';await seed(h2,{dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:60*MIN}});
+  await seedRewardInventory(h2);await assertSucceeds(advanceReward(h2));
+  await assertSucceeds(updateDoc(ref(parent,h2),{dailyLimitMinutes:30,updatedAt:serverTimestamp()}));
+  await assertSucceeds(claimDaily(h2,day-1));
+ });
+ test('rollover before a cross-midnight paused video ends preserves prior day use',async()=>{
+  const day=videoDayIndex(Date.now()),boundary=day*86400000-32400000,h='v336-cross';
+  await seed(h,{dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:20*MIN},dailyVideoUsage:{day:day-1,usedMs:0},videoStartedAt:Timestamp.fromMillis(boundary-30*MIN),videoDurationMinutes:30,pauseStartedAt:Timestamp.fromMillis(boundary-5*MIN),pauseCount:1});
+  await assertFails(finish(h));
+  await assertSucceeds(advanceReward(h));
+  const p=(await getDoc(ref(kid,h))).data();assert.deepEqual(p.dailyRewardHistory[String(day-1)],{usedMs:45*MIN,videoMs:25*MIN,limitMinutes:60,eligible:true});
+  await assertSucceeds(finish(h));
+ });
+ test('initialization cannot grant past days; old rewards survive mode changes, expired rewards cannot be claimed',async()=>{
+  const day=videoDayIndex(Date.now()),h='v336-init';
+  await seed(h);await seedRewardInventory(h);
+  await assertFails(advanceReward(h,p=>({...p,dailyRewardFromDay:day-1})));
+  await assertSucceeds(advanceReward(h));
+  const p=(await getDoc(ref(kid,h))).data();assert.equal(p.dailyRewardFromDay,day+1);
+  await assertFails(claimDaily(h,day-1));
+  const h2='v336-mode',record={usedMs:0,videoMs:0,limitMinutes:60,eligible:true};
+  await seed(h2,{dailyRewardCursor:day,dailyRewardFromDay:day-10,dailyRewardHistory:{[day-1]:record,[day-8]:record}});
+  await seedRewardInventory(h2);
+  await assertSucceeds(updateDoc(ref(parent,h2),{playMode:'cycle',updatedAt:serverTimestamp()}));
+  await assertFails(claimDaily(h2,day-8));
+  await assertSucceeds(updateDoc(ref(parent,h2),{playMode:'daily',...dailyRewardInit(Date.now(),{[day-1]:record,[day-8]:record}),updatedAt:serverTimestamp()}));
+  await assertSucceeds(claimDaily(h2,day-1));
+ });
+
 }

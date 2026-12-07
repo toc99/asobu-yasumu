@@ -35,5 +35,5 @@ test('all four official destinations share the guard, including already open dia
   assert.doesNotMatch(html,/href="https:\/\/zukan\.pokemon\.co\.jp/);
   assert.equal((html.match(/data-pokedex-link hidden/g)||[]).length,2);
  }
- assert.match(read('sw.js'),/pokedex-link-policy\.js\?v=3\.35\.3/);
+ assert.match(read('sw.js'),/pokedex-link-policy\.js\?v=3\.36\.0/);
 });
