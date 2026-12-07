@@ -935,7 +935,7 @@ service cloud.firestore {
         &&d.keys().hasOnly(['childId','start','end','duration','activityType','deviceId','transition','exceptionPlay','pauseMs','pauseCount','createdAt','createdBy','edited','dailyMode','dailyChargeMs'])
         &&dailyMode(p)&&dailyActive(p)&&d.childId==id&&d.dailyMode==true&&d.transition is bool&&d.exceptionPlay==false
         &&d.start is int&&d.start==dailyStart(p)&&dailyValidTime(d.end,now)&&d.end>d.start
-        &&d.duration is int&&d.duration>=1000&&d.duration<=604800000
+        &&d.duration is int&&d.duration>=0&&d.duration<=604800000
         &&d.pauseCount==p.get('pauseCount',0)&&d.pauseCount is int&&d.pauseCount>=0&&d.pauseCount<=100
         &&d.pauseMs is int&&d.pauseMs>=0&&d.pauseMs==dailyPaused(p,d.end)&&d.duration==d.end-d.start-d.pauseMs
         &&d.dailyChargeMs is int&&d.dailyChargeMs==dailyCharge(p,d.start,d.end,d.duration)
@@ -970,7 +970,7 @@ service cloud.firestore {
         && n.updatedAt==request.time && dailyMode(n)
         && (d.transition ? (n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
-        && (isKid(h) || dailyFinishState(p,n,d,sid,request.time.toMillis(),dailyVideoConfigured(h)));
+        ;
     }
     function dailyTimeWrite() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeStart','deviceId','startedAt','endedAt',
@@ -1969,7 +1969,10 @@ service cloud.firestore {
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
-        allow update: if (isParent(h) || (isKid(h) && (
+        allow update: if (isParent(h) ? (
+          dailyMode(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])
+            ? validDailyModeFinish(h,playerId) : true
+          ) : (isKid(h) && (
           (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
           // Check morning rest resume before the general update validators to keep
           // this narrow operation within Firestore's expression evaluation budget.

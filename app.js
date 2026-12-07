@@ -2094,7 +2094,7 @@ async function dailyPlayAction(id,action,mode){
    const start=from==='game'?Number(p.activeStart):from==='video'?videoStartedMillis(p):0;
    const pauseMs=start?totalPausedMillis(p,now):0,pauseCount=start?Number(p.pauseCount)||0:0;
    const duration=start?activeElapsed(p,start,now):0;
-   if(start&&(duration<1000||duration>7*DAY))throw Error('利用区間が1秒未満、または7日を超えています。');
+   if(start&&(now<=start||duration>7*DAY))throw Error('利用区間が正しくありません。');
    const charge=start?dailyPlayContribution(p,start,now,duration):0;
    const update={dailyPlayUsage:dailyPlayUsageAfter(p,now,charge),dailyVideoUsage:dailyVideoUsageAfter(p,now,from==='video'?charge:0),
      dailyPlayPause:videoDailyPauseReset(),pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,updatedAt:dbApi.serverTimestamp()};

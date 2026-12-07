@@ -83,6 +83,13 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(finish(h));
   await assertFails(start(h));
  });
+ test('a very short paused session can still end without being trapped in pause',async()=>{
+  const now=Date.now(),h='v335-short-paused';
+  await seed(h,{activeStart:now-2*MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-2*MIN),pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN+250)});
+  await assertSucceeds(finish(h));
+  const p=(await getDoc(ref(kid,h))).data();
+  assert.equal(p.activeStart,0);assert.equal(p.dailyPlayUsage.usedMs,250);
+ });
  test('pause/resume preserves quota, parent can finish a session',async()=>{
   const now=Date.now(),h='v335-resume';
   await seed(h,{activeStart:now-5*MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-5*MIN),pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN)});
