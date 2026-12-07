@@ -890,7 +890,9 @@ service cloud.firestore {
     function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
     function dailyPenaltyForDay(p,day) {
       let prev=p.get('dailyRewardHistory',{}).get(string(day-1),{}).get('nextPenaltyMinutes',0);
-      return p.get('dailyPenaltyWaivedDay',-1)==day?0:videoMin(prev,videoMin(30,int(math.floor(p.dailyLimitMinutes / 4))));
+      let cap=int(math.floor(p.dailyLimitMinutes / 4));
+      let capped=prev>30?30:prev;
+      return prev==0||p.get('dailyPenaltyWaivedDay',-1)==day?0:(capped>cap?cap:capped);
     }
     function dailyEffectiveLimit(p,day) { return p.dailyLimitMinutes-dailyPenaltyForDay(p,day); }
     function dailyNextPenalty(used,limit,base) {
@@ -955,8 +957,7 @@ service cloud.firestore {
       return n.updatedAt==request.time&&dailyCleanPause(n)&&n.get('cycleUsedMs',0)==0&&n.get('cycleVideoUsedMs',0)==0
         &&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==dailyStored(p,now)+d.dailyChargeMs
         &&dailyVideoLedger(p,n,now,d.activityType=='video'?d.dailyChargeMs:0,n.get('videoStartedAt',null) is timestamp,c)
-        &&(d.transition?(dailyConfigured(p)&&n.dailyPlayUsage.usedMs<dailyEffectiveLimit(p,videoDay(now))*60000
-          &&n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
+        &&(d.transition?(n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
           &&n.restStart==p.restStart&&n.restUntil==p.restUntil&&n.lastDuration==p.lastDuration
           &&(d.activityType=='game'?dailyVideoStartShape(n,c):dailyGameStartShape(n,now)))
           :(dailyIdleShape(n)&&n.lastSessionId==sid&&sid!=p.get('lastSessionId','')
@@ -977,7 +978,8 @@ service cloud.firestore {
       let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
       return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
         && n.updatedAt==request.time && dailyMode(n)
-        && (d.transition ? (n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
+        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyEffectiveLimit(p,videoDay(request.time.toMillis()))*60000
+          && n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
         ;
     }

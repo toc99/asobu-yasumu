@@ -207,4 +207,15 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(start(h));
  });
 
+ test('valid paused video switch under an adjusted daily quota remains permitted',async()=>{
+  const day=videoDayIndex(Date.now()),now=Date.now(),h='v337-allowed-switch';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-5,
+   dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:15}},dailyPlayUsage:{day,usedMs:10*MIN},
+   dailyVideoUsage:{day,usedMs:5*MIN},videoStartedAt:Timestamp.fromMillis(now-5*MIN),
+   videoDurationMinutes:30,pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN)});
+  await assertSucceeds(finish(h,{target:'game',sid:'v'}));
+  const p=(await getDoc(ref(kid,h))).data();
+  assert.equal(p.dailyPlayUsage.usedMs,13*MIN);assert.equal(p.dailyVideoUsage.usedMs,8*MIN);assert.ok(p.activeStart>0);
+ });
+
 }
