@@ -960,13 +960,17 @@ service cloud.firestore {
         &&n.diff(p).affectedKeys().hasOnly(['activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
           'pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause','dailyVideoUsage','videoDailyPause',
           'cycleUsedMs','cycleVideoUsedMs','lastSwitchSessionId','lastSessionId','restStart','restUntil','lastDuration','updatedAt'])
-        &&s!=null&&s.data.transition==dailyActive(n)&&dailySegmentShape(p,s.data,id,now)
+        && !exists(sessionPath(h,sid)) && s!=null && s.data.childId==id && s.data.dailyMode==true
+        && s.data.transition==dailyActive(n)
         &&dailyFinishState(p,n,s.data,sid,now,dailyVideoConfigured(h));
     }
     function validDailyModeSession(h,sid) {
       let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
-      return d.childId in ['older','younger']&&dailySegmentShape(p,d,d.childId,request.time.toMillis())
-        &&dailyFinishState(p,n,d,sid,request.time.toMillis(),dailyVideoConfigured(h));
+      return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
+        && n.updatedAt==request.time && dailyMode(n)
+        && (d.transition ? (n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
+          : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
+        && (isKid(h) || dailyFinishState(p,n,d,sid,request.time.toMillis(),dailyVideoConfigured(h)));
     }
     function dailyTimeWrite() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeStart','deviceId','startedAt','endedAt',
@@ -2001,8 +2005,8 @@ service cloud.firestore {
       }
       match /sessions/{sid} {
         allow read: if isMember(h);
-        allow create: if isMember(h) && request.resource.data.get('dailyMode',false)==true && validDailyModeSession(h,sid);
-        allow create: if isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
+        allow create: if request.resource.data.get('dailyMode',false)==true && isMember(h) && validDailyModeSession(h,sid);
+        allow create: if request.resource.data.get('dailyMode',false)!=true && isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
           (isKid(h) && request.resource.data.keys().hasAll(['transition','childId'])
               && validKidCycleSwitchSession(h,sid))
           || (isKid(h) && request.resource.data.keys().hasAll(['cycleFinal','childId'])
@@ -2031,7 +2035,7 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.activeStart == 0));
         allow update: if isParent(h);
         allow delete: if isKid(h) && resource.data.get('dailyMode',false)!=true && !dailyMode(get(profilePath(h,resource.data.childId)).data) && validV33SessionDelete(h);
-        allow create: if isParent(h) && validParentForgottenSessionCreate(h,sid);
+        allow create: if request.resource.data.get('dailyMode',false)!=true && isParent(h) && validParentForgottenSessionCreate(h,sid);
       }
       match /auditLogs/{logId} {
         allow read: if isParent(h);
