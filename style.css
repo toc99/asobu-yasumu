@@ -952,3 +952,35 @@ body[data-role="parent"] .retro-count{padding:8px}
 /* External navigation is not presented when permission is off. */
 [data-pokedex-link][hidden]{display:none!important}
 div.pokedex-entry.caught,div.pokedex-entry.registered{cursor:default}
+
+/* v3.35.2: compact, single stacked bar per child, with exact text values. */
+.week-legend{display:flex;flex-wrap:wrap;gap:8px 16px}
+.week-legend-person{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:12px;min-width:0}
+.week-legend-person strong{margin-right:3px}
+.week-stacked.sis,.week-swatch.sis{--week-game:#b9578e;--week-video:#eeb1d4}
+.week-stacked.bro,.week-swatch.bro{--week-game:#4a62ce;--week-video:#a5bff5}
+.week-stacked.neutral,.week-swatch.neutral{--week-game:#258563;--week-video:#a0d9bf}
+.week-swatch{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
+.week-swatch.game,.week-segment.game{background:var(--week-game)}
+.week-swatch.video,.week-segment.video{background:var(--week-video)}
+.week-row{grid-template-columns:80px minmax(0,1fr) 90px;gap:10px;padding:4px 0}
+.week-bars{min-width:0;gap:7px}
+.week-person{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,max-content);align-items:center;gap:2px 8px;min-width:0}
+.week-stacked{display:flex;min-width:0}
+.week-segment{display:block;height:100%;flex-shrink:0}
+.week-person-total{font-size:12px;text-align:right;white-space:nowrap;color:#35465c}
+.week-breakdown{grid-column:1/-1;color:#64788f;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+.week-total{display:grid;gap:2px;justify-items:end;min-width:0;white-space:normal}
+.week-total small{font-size:10px}
+.week-total strong{font-size:12px;color:#35465c}
+.report-day{grid-template-columns:68px minmax(0,1fr) 72px}
+.report-day>:first-child{white-space:nowrap}
+@media(max-width:560px){
+ .week-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;border-bottom:1px solid #e8edf4;padding-bottom:10px}
+ .week-row:last-child{border-bottom:0}
+ .week-label{grid-column:1;grid-row:1}
+ .week-total{grid-column:2;grid-row:1;display:flex;align-items:center;gap:5px}
+ .week-bars{grid-column:1/-1;grid-row:2}
+ .week-person{grid-template-columns:minmax(0,1fr) minmax(70px,max-content)}
+ .report-day{grid-template-columns:64px minmax(0,1fr) 65px;gap:6px}
+}
