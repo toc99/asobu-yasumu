@@ -984,3 +984,5 @@ div.pokedex-entry.caught,div.pokedex-entry.registered{cursor:default}
  .week-person{grid-template-columns:minmax(0,1fr) minmax(70px,max-content)}
  .report-day{grid-template-columns:64px minmax(0,1fr) 65px;gap:6px}
 }
+
+.daily-reward-card{display:grid;gap:6px;min-width:0;padding:8px;border:1px solid #eddcb6;border-radius:12px;background:#fffdf6}.daily-reward-card small{line-height:1.5;overflow-wrap:anywhere}
