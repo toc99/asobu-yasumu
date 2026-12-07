@@ -81,6 +81,32 @@ export function historicalVideoUsage(rows,id,now){
 /* v3.35: combined per-child daily quota, JST and excluding pause time. */
 export const isDailyMode=p=>p?.playMode==='daily';
 export function dailyPlayLimit(p){const n=p?.dailyLimitMinutes;return Number.isInteger(n)&&n>=1&&n<=1440?n:0;}
+// v3.37: excess adjustment is capped, rounded up to whole minutes, and expires the next day.
+export function dailyPenaltyAmount(usedMs,effectiveMinutes,baseMinutes){
+ const excess=Math.max(0,usedMs-effectiveMinutes*MINUTE);
+ return excess<=2*MINUTE?0:Math.min(Math.ceil(excess/MINUTE),Math.floor(baseMinutes/4),30);
+}
+function penaltyForDay(p,day){
+ const prior=p?.dailyRewardHistory?.[String(day-1)];
+ if(p?.dailyPenaltyWaivedDay===day)return 0;
+ return Math.min(nonnegative(prior?.nextPenaltyMinutes),Math.floor(dailyPlayLimit(p)/4),30);
+}
+function effectiveForDay(p,day){return dailyPlayLimit(p)-penaltyForDay(p,day);}
+function projectedRewardProfile(p,now){
+ if(!isDailyMode(p))return p;
+ // Read-only projection for timers and the bridge before the first client rollover.
+ let result=p;
+ for(let i=0;i<9;i++){const patch=dailyRewardAdvance(result,now);if(!patch)break;result={...result,...patch};}
+ return result;
+}
+export function dailyPenaltyMinutes(p,now){return isDailyMode(p)?penaltyForDay(projectedRewardProfile(p,now),videoDayIndex(now)):0;}
+export function dailyPlayEffectiveLimit(p,now){return dailyPlayLimit(p)-dailyPenaltyMinutes(p,now);}
+export function dailyPlayUsed(p,now){return dailyPlayRecorded(p,now)+dailyPlayActive(p,now);}
+export function dailyPlayExcess(p,now){return isDailyMode(p)?Math.max(0,dailyPlayUsed(p,now)-dailyPlayEffectiveLimit(p,now)*MINUTE):0;}
+export function dailyPenaltyPreview(p,now){
+ return isDailyMode(p)&&p.dailyPenaltyEnabled===true
+   ?dailyPenaltyAmount(dailyPlayUsed(p,now),dailyPlayEffectiveLimit(p,now),dailyPlayLimit(p)):0;
+}
 function playAsVideo(p){
  return {...p,videoStartedAt:p?.videoStartedAt||{toMillis:()=>Number(p?.activeStart)||0},
   dailyVideoUsage:p?.dailyPlayUsage,videoDailyPause:p?.dailyPlayPause};
@@ -91,11 +117,11 @@ export const dailyPlayContribution=(p,start,end,duration)=>dailyVideoContributio
 export const dailyPlayActive=(p,now)=>dailyVideoActive(playAsVideo(p),now);
 export const dailyPlayUsageAfter=(p,now,charge=0)=>dailyVideoUsageAfter(playAsVideo(p),now,charge);
 export function dailyPlayRemaining(p,now){
- return isDailyMode(p)?Math.max(0,dailyPlayLimit(p)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now)):Infinity;
+ return isDailyMode(p)?Math.max(0,dailyPlayEffectiveLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now)):Infinity;
 }
 export function dailyPlayDeadline(p,now){
  if(!isDailyMode(p)||!(Number(p?.activeStart)>0||stamp(p?.videoStartedAt)>0))return 0;
- return now+dailyPlayLimit(p)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now);
+ return now+dailyPlayEffectiveLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now);
 }
 export function dailyHistoryContribution(row,now){
  const begin=videoDayStart(now),start=Number(row?.start),end=Number(row?.end);
@@ -131,8 +157,12 @@ export function dailyRewardDayRecord(p,day){
  const active=activeStart>0?Math.max(0,activeEnd-Math.max(start,activeStart)-paused):0;
  const usedMs=dailyPlayRecorded(p,start)+active;
  const videoMs=dailyVideoRecorded(p,start)+(videoStart>0&&!gameStart?active:0);
- const limitMinutes=dailyPlayLimit(p);
- return {usedMs,videoMs,limitMinutes,eligible:day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
+ const baseLimitMinutes=dailyPlayLimit(p),penaltyMinutes=penaltyForDay(p,day),limitMinutes=baseLimitMinutes-penaltyMinutes;
+ const record={usedMs,videoMs,limitMinutes,eligible:day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
+ // Old records remain readable; include adjustment details only when relevant.
+ if(p.dailyPenaltyEnabled===true||penaltyMinutes>0)Object.assign(record,{baseLimitMinutes,penaltyMinutes,
+  nextPenaltyMinutes:p.dailyPenaltyEnabled===true?dailyPenaltyAmount(usedMs,limitMinutes,baseLimitMinutes):0});
+ return record;
 }
 export function dailyRewardAdvance(p,now){
  if(!isDailyMode(p)||!dailyPlayLimit(p))return null;
