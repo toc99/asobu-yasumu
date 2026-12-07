@@ -171,4 +171,40 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(claimDaily(h2,day-1));
  });
 
+ test('daily penalty rollover, cap, child tampering and parent waiver',async()=>{
+  const day=videoDayIndex(Date.now()),h='v337-penalty';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:90*MIN}});
+  await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{[day-1]:{...p.dailyRewardHistory[day-1],nextPenaltyMinutes:0}}})));
+  await assertSucceeds(advanceReward(h));
+  const p=(await getDoc(ref(kid,h))).data();
+  assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,15);
+  assert.equal(p.dailyRewardHistory[day-1].eligible,false);
+  await assertFails(updateDoc(ref(kid,h),{dailyPenaltyWaivedDay:day,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(ref(kid,h),{dailyPenaltyEnabled:false,updatedAt:serverTimestamp()}));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(ref(c.firestore(),h),{dailyPlayUsage:{day,usedMs:45*MIN}}));
+  await assertFails(start(h));await assertFails(start(h,'older','video'));
+  await assertSucceeds(start(h,'younger'));
+  await assertFails(updateDoc(ref(parent,h),{dailyPenaltyWaivedDay:day+1,updatedAt:serverTimestamp()}));
+  await assertSucceeds(updateDoc(ref(parent,h),{dailyPenaltyWaivedDay:day,updatedAt:serverTimestamp()}));
+  await assertSucceeds(start(h));
+ });
+ test('reduced quota is enforced on switch and resume, but finish remains allowed',async()=>{
+  const day=videoDayIndex(Date.now()),now=Date.now(),h='v337-switch';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:15}},dailyPlayUsage:{day,usedMs:44*MIN},
+  activeStart:now-4*MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-4*MIN),pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN)});
+  await assertFails(finish(h,{target:'video'}));
+  const p=(await getDoc(ref(kid,h))).data(),at=Date.now();
+  await assertFails(updateDoc(ref(kid,h),{pauseStartedAt:null,pauseTotalMs:at-p.pauseStartedAt.toMillis(),dailyPlayPause:dailyPlayPauseAfterResume(p,at),updatedAt:serverTimestamp()}));
+  await assertSucceeds(finish(h));await assertFails(start(h));
+ });
+ test('reduced daily limit is the actual reward threshold and penalty does not carry over',async()=>{
+  const day=videoDayIndex(Date.now()),h='v337-reward';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-2]:{nextPenaltyMinutes:15}},dailyPlayUsage:{day:day-1,usedMs:45*MIN}});
+  await seedRewardInventory(h);await assertSucceeds(advanceReward(h));
+  const p=(await getDoc(ref(kid,h))).data(),r=p.dailyRewardHistory[day-1];
+  assert.equal(r.limitMinutes,45);assert.equal(r.eligible,true);assert.equal(r.nextPenaltyMinutes,0);
+  await assertSucceeds(claimDaily(h,day-1));
+  await assertSucceeds(start(h));
+ });
+
 }

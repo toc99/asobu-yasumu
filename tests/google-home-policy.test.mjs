@@ -119,3 +119,16 @@ test('only actual route overrides are saved; clearing routes produces an empty m
  assert.deepEqual(compactRoutes({manual:[id,id],bedtime:[],unknown:[id]}),{manual:id});
  assert.deepEqual(compactRoutes({manual:[],bedtime:''}),{});
 });
+
+test('daily quota warnings use adjusted limit and do not depend on session duration',()=>{
+ const day=Math.floor((at+32400000)/86400000);
+ const p={playMode:'daily',dailyLimitMinutes:120,dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-1,
+ dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:15}},dailyPlayUsage:{day,usedMs:75*MIN},activeStart:at,startedAt:ts(at)};
+ const c=cfg();
+ for(const [offset,type,match] of [[20,'gameWarning',/あと10分/],[25,'gameWarning',/あと5分/],[29,'gameWarning',/あと1分/],[30,'gameDue',/今日の利用時間はおしまい/],[35,'forgotten',/明日の利用時間が短く/],[60,'forgotten',/30分過ぎ/]]){
+  assert.ok(timedEvents({older:p},{},c,at+offset*MIN).some(e=>e.type===type&&match.test(e.text)),offset);
+ }
+ assert.ok(!timedEvents({older:{...p,pauseStartedAt:ts(at+20*MIN),pauseCount:1}},{},c,at+30*MIN).some(e=>e.type==='gameDue'));
+ const r={kind:'daily_limit_completed',childId:'older',pokemonNo:1,claimedAt:ts(at)};
+ assert.deepEqual(rewardEvents('r',r,{}).map(e=>e.type),['pokemon','xp']);
+});
