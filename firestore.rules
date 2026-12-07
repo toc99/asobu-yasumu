@@ -890,12 +890,12 @@ service cloud.firestore {
     function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
     function dailyPenaltyForDay(p,day) {
       let prev=p.get('dailyRewardHistory',{}).get(string(day-1),{}).get('nextPenaltyMinutes',0);
-      return p.get('dailyPenaltyWaivedDay',-1)==day?0:videoMin(prev,videoMin(30,int(math.floor(p.dailyLimitMinutes/4))));
+      return p.get('dailyPenaltyWaivedDay',-1)==day?0:videoMin(prev,videoMin(30,int(math.floor(p.dailyLimitMinutes / 4))));
     }
     function dailyEffectiveLimit(p,day) { return p.dailyLimitMinutes-dailyPenaltyForDay(p,day); }
     function dailyNextPenalty(used,limit,base) {
       let extra=used-limit*60000;
-      return extra<=120000?0:videoMin(int(math.ceil(extra/60000)),videoMin(30,int(math.floor(base/4))));
+      return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),videoMin(30,int(math.floor(base / 4))));
     }
     function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyEffectiveLimit(p,videoDay(t))*60000; }
     function dailyResetPause() { return {'day':-1,'usedMs':0}; }
