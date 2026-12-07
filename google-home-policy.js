@@ -1,6 +1,6 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {effectivePausedMillis} from './pause-timing.js';
-import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex} from './video-cycle-policy.js';
+import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayLimit} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
 export const MIN=60000, DAY=86400000, JST=32400000;
@@ -107,8 +107,10 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    const duration=game?gm*MIN:remainingVideoMs(limit,recordedVideoMillis(p));
    const pausedMs=effectivePausedMillis(p,now);
    const daily=!game&&(p.dailyVideoUsage||p.videoDailyPause);
-   const due=daily?dailyVideoDeadline(p,dailyVideoLimit(settings),now):start+duration+pausedMs;
-   const dueSession=daily?session+':day:'+videoDayIndex(now):session;
+   const originalDue=daily?dailyVideoDeadline(p,dailyVideoLimit(settings),now):start+duration+pausedMs;
+   const combined=isDailyMode(p);
+   const due=combined?Math.min(originalDue,dailyPlayDeadline(p,now)):originalDue;
+   const dueSession=(daily||combined)?session+':day:'+videoDayIndex(now):session;
    add(mode+'Start',session,game?(stamp(p.startedAt)||start):start,name+'、'+word+'を開始したよ。',30000);
    if(!paused){
     // Only the latest completed whole hour is eligible; never replay an old backlog.
@@ -118,7 +120,7 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
      add(mode+'Elapsed',session+':'+hours,milestone,name+'、'+word+'を始めてから'+hours+'時間が経ったよ。',120000);
     }
     const warn=Number(c.warningMinutes)*MIN;
-    if((daily?dailyVideoLimit(settings)*MIN:duration)>warn)add(mode+'Warning',dueSession,due-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
+    if((combined?Math.min(dailyPlayLimit(p)*MIN,daily?dailyVideoLimit(settings)*MIN:duration):daily?dailyVideoLimit(settings)*MIN:duration)>warn)add(mode+'Warning',dueSession,due-warn,name+'、'+word+'のお知らせ時間まであと'+c.warningMinutes+'分だよ。');
     add(mode+'Due',dueSession,due,name+'、'+word+'のお知らせ時間だよ。終わる準備をしよう。');
     add('forgotten',dueSession,due+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
    }
@@ -126,7 +128,7 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    const due=restDeadline(p,settings),startRest=Number(p.restStart)||0;
    if(due>now&&startRest>0&&p.lastSessionId)add('restStart',id+':'+p.lastSessionId,startRest,name+'、休憩が始まったよ。終了予定は'+when(due)+'だよ。');
    // Use the actual recomputed deadline, not raw restUntil. Do not imply permission to start a new session.
-   if(due>0)add('restEnd',id+':'+due,due,name+'、休憩の時間が終わったよ。iPadで利用状況を確認してね。');
+   if(due>0&&(!isDailyMode(p)||due>startRest))add('restEnd',id+':'+due,due,name+'、休憩の時間が終わったよ。iPadで利用状況を確認してね。');
   }
  }
  const bedtime=minute(c.bedtime);

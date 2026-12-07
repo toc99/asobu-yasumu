@@ -22,7 +22,7 @@ export function nextVideoUseMs(previousVideoMs,segmentMs,segmentWasVideo){
 const DAY=86400000,JST=32400000;
 export const videoDayIndex=now=>Math.floor((now+JST)/DAY);
 export const videoDayStart=now=>videoDayIndex(now)*DAY-JST;
-const stamp=v=>Number(v?.toMillis?.())||0;
+const stamp=v=>Math.floor(Number(v?.toMillis?.())||0);
 const nonnegative=v=>Number.isSafeInteger(v)&&v>=0?v:0;
 export const videoDailyPauseReset=()=>({day:-1,usedMs:0});
 export function dailyVideoRecorded(p,now){
@@ -76,4 +76,40 @@ export function historicalVideoUsage(rows,id,now){
   const overlap=Math.max(0,Math.min(Number(s.end),now)-Math.max(Number(s.start),begin));
   return sum+Math.min(overlap,Math.round(overlap*Math.max(0,Math.min(wall,Number(s.duration)||0))/wall));
  },0);
+}
+
+/* v3.35: combined per-child daily quota, JST and excluding pause time. */
+export const isDailyMode=p=>p?.playMode==='daily';
+export function dailyPlayLimit(p){const n=p?.dailyLimitMinutes;return Number.isInteger(n)&&n>=1&&n<=1440?n:0;}
+function playAsVideo(p){
+ return {...p,videoStartedAt:p?.videoStartedAt||{toMillis:()=>Number(p?.activeStart)||0},
+  dailyVideoUsage:p?.dailyPlayUsage,videoDailyPause:p?.dailyPlayPause};
+}
+export const dailyPlayRecorded=(p,now)=>dailyVideoRecorded(playAsVideo(p),now);
+export const dailyPlayPauseAfterResume=(p,now)=>dailyVideoPauseAfterResume(playAsVideo(p),now);
+export const dailyPlayContribution=(p,start,end,duration)=>dailyVideoContribution(playAsVideo(p),start,end,duration);
+export const dailyPlayActive=(p,now)=>dailyVideoActive(playAsVideo(p),now);
+export const dailyPlayUsageAfter=(p,now,charge=0)=>dailyVideoUsageAfter(playAsVideo(p),now,charge);
+export function dailyPlayRemaining(p,now){
+ return isDailyMode(p)?Math.max(0,dailyPlayLimit(p)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now)):Infinity;
+}
+export function dailyPlayDeadline(p,now){
+ if(!isDailyMode(p)||!(Number(p?.activeStart)>0||stamp(p?.videoStartedAt)>0))return 0;
+ return now+dailyPlayLimit(p)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now);
+}
+export function dailyHistoryContribution(row,now){
+ const begin=videoDayStart(now),start=Number(row?.start),end=Number(row?.end);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return 0;
+ if(row.dailyMode===true&&row.edited!==true&&videoDayIndex(end)===videoDayIndex(now)
+    &&Number.isSafeInteger(row.dailyChargeMs)&&row.dailyChargeMs>=0&&row.dailyChargeMs<=Number(row.duration)&&end<=now)return row.dailyChargeMs;
+ const overlap=Math.max(0,Math.min(end,now)-Math.max(start,begin));
+ return Math.min(overlap,Math.round(overlap*Math.max(0,Math.min(end-start,Number(row.duration)||0))/(end-start)));
+}
+export function initialDailyUsage(rows,id,p,now){
+ const own=rows.filter(s=>s.childId===id);
+ const game=own.filter(s=>s.activityType!=='video').reduce((n,s)=>n+dailyHistoryContribution(s,now),0);
+ const video=Math.max(dailyVideoRecorded(p,now),own.filter(s=>s.activityType==='video').reduce((n,s)=>n+dailyHistoryContribution(s,now),0));
+ const day=videoDayIndex(now);
+ return {dailyPlayUsage:{day,usedMs:Math.min(DAY,Math.max(dailyPlayRecorded(p,now),game+video))},
+  dailyVideoUsage:{day,usedMs:Math.min(DAY,video)}};
 }

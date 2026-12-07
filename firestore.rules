@@ -710,7 +710,6 @@ service cloud.firestore {
           'activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
           'pauseStartedAt','pauseTotalMs','pauseCount','cycleUsedMs','cycleVideoUsedMs','lastSwitchSessionId','dailyVideoUsage','videoDailyPause','updatedAt'
         ])
-        && prev.get('pauseStartedAt',null)==null
         && next.get('pauseStartedAt',null)==null
         && next.get('pauseTotalMs',0)==0 && next.get('pauseCount',0)==0
         && next.updatedAt==request.time
@@ -764,7 +763,6 @@ service cloud.firestore {
         && d.createdAt==request.time && d.createdBy==request.auth.uid && d.edited==false
         && prev!=null && after!=null
         && prev.data.get('pauseCount',0)==d.pauseCount
-        && prev.data.get('pauseStartedAt',null)==null
         && d.exceptionPlay==hasActiveRestException(prev.data)
         && after.data.lastSwitchSessionId==sid
         && after.data.get('cycleUsedMs',0)==prev.data.get('cycleUsedMs',0)+d.duration
@@ -874,6 +872,119 @@ service cloud.firestore {
         );
     }
 
+
+    // v3.35: dedicated quota transitions for daily-mode profiles.
+    function dailyMode(p) { return p.get('playMode','cycle')=='daily'; }
+    function dailyConfigured(p) { return p.get('dailyLimitMinutes',0) is int && p.dailyLimitMinutes>=1 && p.dailyLimitMinutes<=1440; }
+    function dailyActive(p) { return p.activeStart>0 || p.get('videoStartedAt',null) is timestamp; }
+    function dailyStart(p) { return p.activeStart>0?p.activeStart:p.videoStartedAt.toMillis(); }
+    function dailyStored(p,t) { let m=p.get('dailyPlayUsage',{}); return m.get('day',-1)==videoDay(t)?m.get('usedMs',0):0; }
+    function dailyPauseToday(p,t) { let m=p.get('dailyPlayPause',{}); return m.get('day',-1)==videoDay(t)?m.get('usedMs',0):0; }
+    function dailyCharge(p,start,end,elapsedMs) {
+      let boundary=videoDayStart(end);
+      let paused=p.get('pauseStartedAt',null);
+      let activeEnd=paused is timestamp?videoMin(end,paused.toMillis()):end;
+      return start>=boundary?elapsedMs:videoMin(elapsedMs,videoMax(0,activeEnd-boundary-dailyPauseToday(p,end)));
+    }
+    function dailyPaused(p,end) { return p.get('pauseCount',0)>0?pauseMsAtEnd(p,end):0; }
+    function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
+    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<p.dailyLimitMinutes*60000; }
+    function dailyResetPause() { return {'day':-1,'usedMs':0}; }
+    function dailyVideoConfigured(h) { return get(/databases/$(database)/documents/households/$(h)/settings/main).data.get('videoLimitMinutes',30); }
+    function dailyValidTime(t,now) { return t is int&&t>=now-60000&&t<=now+60000&&videoDay(t)==videoDay(now); }
+    function dailyGameStartShape(n,now) {
+      return dailyValidTime(n.activeStart,now)&&n.activeStart>0&&n.deviceId=='sw1'&&n.startedAt==request.time
+        &&n.get('videoStartedAt',null)==null&&n.get('videoDurationMinutes',0)==0&&n.get('endedAt',null)==null;
+    }
+    function dailyVideoStartShape(n,c) {
+      return n.activeStart==0&&n.deviceId==null&&n.get('startedAt',null)==null&&n.videoStartedAt==request.time
+        &&n.get('endedAt',null)==null&&c is int&&c>=1&&c<=240&&n.videoDurationMinutes==c;
+    }
+    function dailyIdleShape(n) {
+      return n.activeStart==0&&n.deviceId==null&&n.get('startedAt',null)==null&&n.get('videoStartedAt',null)==null
+        &&n.get('videoDurationMinutes',0)==0&&n.get('endedAt',null)==null;
+    }
+    function dailyCleanPause(n) { return n.get('pauseStartedAt',null)==null&&n.get('pauseCount',0)==0&&n.get('pauseTotalMs',0)==0&&n.get('dailyPlayPause',{})==dailyResetPause(); }
+    function dailyVideoLedger(p,n,t,charge,entering,c) {
+      let m=n.get('dailyVideoUsage',{});
+      return validDailyVideoMap(m,t)&&m.usedMs==dailyVideoStored(p,t)+charge
+        &&(entering?(c is int&&c>=1&&c<=240&&m.usedMs<c*60000&&n.get('videoDailyPause',{})==dailyResetPause())
+          :n.get('videoDailyPause',dailyResetPause())==p.get('videoDailyPause',dailyResetPause()));
+    }
+    function validDailyModeStart(h) {
+      let p=resource.data;let n=request.resource.data;let now=request.time.toMillis();let c=dailyVideoConfigured(h);
+      return !dailyActive(p)&&dailyAvailable(p,now)&&p.restUntil<=now&&p.get('manualRestUntil',0)<=now
+        &&n.diff(p).affectedKeys().hasOnly(['activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
+          'pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause','dailyVideoUsage','videoDailyPause','updatedAt'])
+        &&n.updatedAt==request.time&&dailyCleanPause(n)&&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==dailyStored(p,now)
+        &&dailyVideoLedger(p,n,now,0,n.get('videoStartedAt',null) is timestamp,c)
+        &&(dailyGameStartShape(n,now)||dailyVideoStartShape(n,c));
+    }
+    function validDailyModeResume(h) {
+      let p=resource.data;let n=request.resource.data;let started=p.get('pauseStartedAt',null);
+      let old=p.get('pauseTotalMs',0);let now=request.time.toMillis();let end=started.toMillis()+n.pauseTotalMs-old;
+      return dailyActive(p)&&started is timestamp&&request.time>=started&&old is int&&old>=0
+        &&n.pauseTotalMs is int&&n.pauseTotalMs>=old&&n.pauseTotalMs<=604800000&&dailyValidTime(end,now)&&dailyAvailable(p,now)
+        &&n.diff(p).affectedKeys().hasOnly(['pauseStartedAt','pauseTotalMs','dailyPlayPause','videoDailyPause','updatedAt'])
+        &&n.pauseStartedAt==null&&n.updatedAt==request.time
+        &&n.dailyPlayPause=={'day':videoDay(end),'usedMs':dailyPauseToday(p,end)+videoMax(0,end-videoMax(videoDayStart(end),started.toMillis()))}
+        &&(p.get('videoStartedAt',null) is timestamp?validDailyVideoResume(h,p,n,started,old):n.get('videoDailyPause',null)==p.get('videoDailyPause',null));
+    }
+    function dailySegmentShape(p,d,id,now) {
+      return d.keys().hasAll(['childId','start','end','duration','activityType','deviceId','transition','exceptionPlay','pauseMs','pauseCount','createdAt','createdBy','edited','dailyMode','dailyChargeMs'])
+        &&d.keys().hasOnly(['childId','start','end','duration','activityType','deviceId','transition','exceptionPlay','pauseMs','pauseCount','createdAt','createdBy','edited','dailyMode','dailyChargeMs'])
+        &&dailyMode(p)&&dailyActive(p)&&d.childId==id&&d.dailyMode==true&&d.transition is bool&&d.exceptionPlay==false
+        &&d.start is int&&d.start==dailyStart(p)&&dailyValidTime(d.end,now)&&d.end>d.start
+        &&d.duration is int&&d.duration>=0&&d.duration<=604800000
+        &&d.pauseCount==p.get('pauseCount',0)&&d.pauseCount is int&&d.pauseCount>=0&&d.pauseCount<=100
+        &&d.pauseMs is int&&d.pauseMs>=0&&d.pauseMs==dailyPaused(p,d.end)&&d.duration==d.end-d.start-d.pauseMs
+        &&d.dailyChargeMs is int&&d.dailyChargeMs==dailyCharge(p,d.start,d.end,d.duration)
+        &&d.createdAt==request.time&&d.createdBy==request.auth.uid&&d.edited==false
+        &&(p.activeStart>0?(d.activityType=='game'&&d.deviceId==p.deviceId&&d.deviceId in ['sw1','sw2']):(d.activityType=='video'&&d.deviceId=='video'));
+    }
+    function dailyFinishState(p,n,d,sid,now,c) {
+      return n.updatedAt==request.time&&dailyCleanPause(n)&&n.get('cycleUsedMs',0)==0&&n.get('cycleVideoUsedMs',0)==0
+        &&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==dailyStored(p,now)+d.dailyChargeMs
+        &&dailyVideoLedger(p,n,now,d.activityType=='video'?d.dailyChargeMs:0,n.get('videoStartedAt',null) is timestamp,c)
+        &&(d.transition?(dailyConfigured(p)&&n.dailyPlayUsage.usedMs<p.dailyLimitMinutes*60000
+          &&n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
+          &&n.restStart==p.restStart&&n.restUntil==p.restUntil&&n.lastDuration==p.lastDuration
+          &&(d.activityType=='game'?dailyVideoStartShape(n,c):dailyGameStartShape(n,now)))
+          :(dailyIdleShape(n)&&n.lastSessionId==sid&&sid!=p.get('lastSessionId','')
+          &&n.get('lastSwitchSessionId','')==p.get('lastSwitchSessionId','')&&n.restStart==d.end&&n.restUntil==d.end&&n.lastDuration==d.duration));
+    }
+    function validDailyModeFinish(h,id) {
+      let p=resource.data;let n=request.resource.data;let now=request.time.toMillis();
+      let sid=dailyActive(n)?n.get('lastSwitchSessionId',''):n.get('lastSessionId','');let s=getAfter(sessionPath(h,sid));
+      return sid is string&&sid.size()>0&&sid.size()<=180
+        &&n.diff(p).affectedKeys().hasOnly(['activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
+          'pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause','dailyVideoUsage','videoDailyPause',
+          'cycleUsedMs','cycleVideoUsedMs','lastSwitchSessionId','lastSessionId','restStart','restUntil','lastDuration','updatedAt'])
+        && !exists(sessionPath(h,sid)) && s!=null && s.data.childId==id && s.data.dailyMode==true
+        && s.data.transition==dailyActive(n)
+        &&dailyFinishState(p,n,s.data,sid,now,dailyVideoConfigured(h));
+    }
+    function validDailyModeSession(h,sid) {
+      let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
+      return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
+        && n.updatedAt==request.time && dailyMode(n)
+        && (d.transition ? (n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
+          : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
+        ;
+    }
+    function dailyTimeWrite() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeStart','deviceId','startedAt','endedAt',
+        'videoStartedAt','videoDurationMinutes','pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause',
+        'dailyVideoUsage','videoDailyPause','cycleUsedMs','cycleVideoUsedMs','lastSwitchSessionId','lastSessionId',
+        'restStart','restUntil','lastDuration','restException']);
+    }
+    function validDailyModeWrite(h,id) {
+      let p=resource.data;let n=request.resource.data;
+      return !dailyActive(p)?validDailyModeStart(h):
+        (n.diff(p).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])?validDailyModeFinish(h,id):
+          (n.get('pauseStartedAt',null) is timestamp?validKidPauseStart():validDailyModeResume(h)));
+    }
+
     // 操作履歴。新規操作は「プロフィール更新」に連動する。
     function auditActionTouchesProfile(h, d) {
       return d.childId in ['older','younger']
@@ -906,7 +1017,7 @@ service cloud.firestore {
             (d.action in [
                'manual_set','manual_clear','forgotten_end','cheat_confirm',
                'cheat_honest','cheat_restore','start_backdated','start_corrected',
-               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override'
+               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override','daily_parent_stop'
              ] && auditActionTouchesProfile(h,d))
             || (d.action == 'history_edit' && d.childId in ['older','younger']
               && d.sessionId.size() > 0
@@ -1858,7 +1969,11 @@ service cloud.firestore {
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
-        allow update: if (isParent(h) || (isKid(h) && (
+        allow update: if (isParent(h) ? (
+          dailyMode(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])
+            ? validDailyModeFinish(h,playerId) : true
+          ) : (isKid(h) && (
+          (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
           // Check morning rest resume before the general update validators to keep
           // this narrow operation within Firestore's expression evaluation budget.
           (request.resource.data.diff(resource.data).affectedKeys().hasAny(['nightResumeAt','nightResumeWindowEnd'])
@@ -1888,12 +2003,14 @@ service cloud.firestore {
           || validKidManualRestUpdate(h, playerId)
           || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex'])
               && validKidRewardProfileUpdate(h, playerId))
-          ))) && playerId in ['older','younger'];
+          )))) && playerId in ['older','younger'];
         allow delete: if false;
       }
       match /sessions/{sid} {
         allow read: if isMember(h);
-        allow create: if (isKid(h) && request.resource.data.keys().hasAll(['transition','childId'])
+        allow create: if request.resource.data.get('dailyMode',false)==true && isMember(h) && validDailyModeSession(h,sid);
+        allow create: if request.resource.data.get('dailyMode',false)!=true && isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
+          (isKid(h) && request.resource.data.keys().hasAll(['transition','childId'])
               && validKidCycleSwitchSession(h,sid))
           || (isKid(h) && request.resource.data.keys().hasAll(['cycleFinal','childId'])
               && validKidSpecialSession(h,sid))
@@ -1918,10 +2035,10 @@ service cloud.firestore {
               && request.resource.data.createdBy == request.auth.uid
               && request.resource.data.edited == false
               && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.lastSessionId == sid
-              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.activeStart == 0);
+              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.activeStart == 0));
         allow update: if isParent(h);
-        allow delete: if isKid(h) && validV33SessionDelete(h);
-        allow create: if isParent(h) && validParentForgottenSessionCreate(h,sid);
+        allow delete: if isKid(h) && resource.data.get('dailyMode',false)!=true && !dailyMode(get(profilePath(h,resource.data.childId)).data) && validV33SessionDelete(h);
+        allow create: if request.resource.data.get('dailyMode',false)!=true && isParent(h) && validParentForgottenSessionCreate(h,sid);
       }
       match /auditLogs/{logId} {
         allow read: if isParent(h);
