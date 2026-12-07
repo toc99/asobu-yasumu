@@ -1,19 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.1';
-import {effectivePausedMillis} from './pause-timing.js?v=3.35.1';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.1';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.1';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.35.1';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.1';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.1';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.1';
-import {setupFeedback} from './feedback.js?v=3.35.1';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.1';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.1';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.35.2';
+import {effectivePausedMillis} from './pause-timing.js?v=3.35.2';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.35.2';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage} from './video-cycle-policy.js?v=3.35.2';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.35.2';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.35.2';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.35.2';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.35.2';
+import {setupFeedback} from './feedback.js?v=3.35.2';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.35.2';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.35.2';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.1';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.35.2';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -385,6 +385,10 @@ function reportDelta(now,prev){
   const p=Math.round((now-prev)/prev*100);
   return `${p>0?'+':''}${p}%`;
 }
+function reportDateLabel(t){
+  const d=new Date(t);
+  return (d.getMonth()+1)+'/'+d.getDate()+'('+['日','月','火','水','木','金','土'][d.getDay()]+')';
+}
 function renderReport(){
   const node=$('weekly-report');if(!node)return;
   if(!model.reportLoaded){node.innerHTML='<p class="empty">週間レポートを読み込み中…</p>';return;}
@@ -396,7 +400,7 @@ function renderReport(){
     const pct=stats.checked?Math.round(stats.passed/stats.checked*100):null;
     const dayBars=stats.daily.map((v,i)=>{
       const pctBar=Math.max(0,Math.min(100,v/(Math.max(...stats.daily,30*MIN))*100));
-      const label=new Date(stats.days[i]).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'});
+      const label=reportDateLabel(stats.days[i]);
       return `<div class="report-day"><span>${safe(label)}</span><div class="report-track"><i class="${theme}" style="width:${pctBar.toFixed(1)}%"></i></div><span>${safe(brief(v))}</span></div>`;
     }).join('');
     return `<article class="report-card ${theme}"><h3>${safe(symbolFor(model.profiles[id]))} ${safe(playerLabel(id))}</h3>
@@ -2291,11 +2295,20 @@ function renderPlayers(now=Date.now()){
 }
 function weekData(now=Date.now()){
   const today=dayStart(now),days=Array.from({length:7},(_,i)=>addDays(today,i-6));
-  const totals=days.map(d=>displayIds().map(id=>{
-    const end=addDays(d,1);let sum=model.sessions.reduce((a,s)=>a+(s.childId===id?activeSessionOverlap(s,d,end):0),0);
-    const p=model.profiles[id];if(p?.activeStart>0)sum+=Math.round(overlap(p.activeStart,now,d,end)*gameDuration(p,now)/Math.max(1,now-p.activeStart));
-    const vs=videoStartedMillis(p);if(vs>0)sum+=Math.round(overlap(vs,now,d,end)*videoElapsed(p,now)/Math.max(1,now-vs));return sum;
-  }));return {days,totals};
+  const ordered=displayIds();
+  const totals=days.map(d=>ordered.map(id=>{
+    const end=addDays(d,1),p=model.profiles[id];
+    let game=0,video=0;
+    for(const s of model.sessions){
+      if(s.childId!==id)continue;
+      const used=activeSessionOverlap(s,d,end);
+      if(s.activityType==='video')video+=used;else game+=used;
+    }
+    if(p?.activeStart>0)game+=Math.round(overlap(p.activeStart,now,d,end)*gameDuration(p,now)/Math.max(1,now-p.activeStart));
+    const vs=videoStartedMillis(p);if(vs>0)video+=Math.round(overlap(vs,now,d,end)*videoElapsed(p,now)/Math.max(1,now-vs));
+    return {game,video,total:game+video};
+  }));
+  return {days,ordered,totals};
 }
 function renderParentTodayUsage(now=Date.now()){
   const root=$('parent-today-usage');if(!isParentPage||!root||!model.ready)return;
@@ -2308,11 +2321,19 @@ function renderParentTodayUsage(now=Date.now()){
     return `<div class="parent-usage-row"><div><strong>${safe(playerLabel(id))}</strong><strong>${safe(brief(total))}</strong></div><div class="parent-usage-bar" aria-hidden="true"><i style="width:${width}%"></i><b style="width:${total?100-width:0}%"></b></div><small>ゲーム ${safe(brief(game))} ／ 動画 ${safe(brief(video))}</small></div>`;
   }).join('');
 }
-function renderWeek(){renderParentTodayUsage();if(!$('week-chart'))return;const {days,totals}=weekData();const max=Math.max(15*MIN,...totals.flat());
-  const ordered = displayIds();
-  $('week-chart').innerHTML=`<div class="chart-legend">${ordered.map(id=>`<span><i class="dot ${themeFor(model.profiles[id])}"></i>${safe(playerLabel(id))}</span>`).join('')}</div>` + days.map((d,i)=>{
-    const label=new Date(d).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric',weekday:'short'}),t=totals[i];
-    return `<div class="week-row"><div class="week-label">${label}</div><div class="week-bars">${t.map((v,j)=>`<div class="track"><div class="fill ${themeFor(model.profiles[ordered[j]])}" style="width:${(v/max*100).toFixed(1)}%"></div></div>`).join('')}</div><div class="week-total">${brief(t[0]+t[1])}</div></div>`;
+function renderWeek(){
+  renderParentTodayUsage();const root=$('week-chart');if(!root)return;
+  const {days,ordered,totals}=weekData();
+  const max=Math.max(15*MIN,...totals.flat().map(v=>v.total));
+  const legend=ordered.map(id=>`<span class="week-legend-person"><strong>${safe(playerLabel(id))}</strong><i class="week-swatch ${themeFor(model.profiles[id])} game" aria-hidden="true"></i>ゲーム<i class="week-swatch ${themeFor(model.profiles[id])} video" aria-hidden="true"></i>動画</span>`).join('');
+  root.innerHTML=`<div class="chart-legend week-legend">${legend}</div>`+days.map((d,i)=>{
+    const label=reportDateLabel(d),t=totals[i],sum=t.reduce((n,v)=>n+v.total,0);
+    const bars=t.map((v,j)=>{
+      const id=ordered[j],theme=themeFor(model.profiles[id]),name=safe(playerLabel(id));
+      const breakdown='ゲーム '+brief(v.game)+' ／ 動画 '+brief(v.video);
+      return `<div class="week-person"><div class="track week-stacked ${theme}" role="img" aria-label="${name}：${safe(breakdown)}"><i class="week-segment game" style="width:${v.game/max*100}%"></i><i class="week-segment video" style="width:${v.video/max*100}%"></i></div><strong class="week-person-total" aria-label="${name}の合計 ${safe(brief(v.total))}">${safe(brief(v.total))}</strong><small class="week-breakdown">${safe(breakdown)}</small></div>`;
+    }).join('');
+    return `<div class="week-row"><div class="week-label">${safe(label)}</div><div class="week-bars">${bars}</div><div class="week-total"><small>2人合計</small><strong>${safe(brief(sum))}</strong></div></div>`;
   }).join('');
 }
 function daySessions(){const start=selectedDay,end=addDays(start,1);const arr=[...model.sessions];const now=Date.now();for(const id of ids){const p=model.profiles[id];if(p?.activeStart>0)arr.push({sid:'active-'+id,childId:id,start:p.activeStart,end:now,duration:gameDuration(p,now),pauseMs:totalPausedMillis(p,now),deviceId:p.deviceId,ongoing:true});
@@ -3218,7 +3239,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.35.1').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.35.2').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
