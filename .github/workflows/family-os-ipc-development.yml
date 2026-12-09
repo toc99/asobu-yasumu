@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           package-manager-cache: false
-          node-version: '22'
+          node-version: '24'
       - run: node --test tests/family-os-ipc.test.mjs
       - run: node --check google-home/bridge.mjs
       - run: node --check google-home/family-os-ipc.mjs
