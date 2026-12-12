@@ -655,7 +655,7 @@ service cloud.firestore {
       let permit=prev.get('restException',null);
       let now=request.time.toMillis();
       let configured=get(/databases/$(database)/documents/households/$(h)/settings/main).data.get('videoLimitMinutes',30);
-      return isKid(h) && permit is map && permit.get('state','')=='offered'
+      return (isKid(h)||isVoiceTimer(h,id)) && permit is map && permit.get('state','')=='offered'
         && permit.get('grantedAt',null) is timestamp
         && permit.get('expiresAt',0) is int && permit.expiresAt>now
         && permit.expiresAt<=permit.grantedAt.toMillis()+660000
@@ -789,7 +789,7 @@ service cloud.firestore {
       let segment=getAfter(sessionPath(h,sid));
       let now=request.time.toMillis();
       let expected=segment.data.end+segment.data.duration+prev.get('cycleUsedMs',0)+specialRestDebt(prev);
-      return isKid(h) && (hasActiveRestException(prev)||prev.get('cycleUsedMs',0)>0)
+      return (isKid(h)||isVoiceTimer(h,id)) && (hasActiveRestException(prev)||prev.get('cycleUsedMs',0)>0)
         && sid is string && sid.size()>0 && sid.size()<=180
         && segment!=null && segment.data.childId==id
         && segment.data.get('cycleFinal',false)==true
@@ -835,7 +835,7 @@ service cloud.firestore {
       let after=getAfter(profilePath(h,d.childId));
       let now=request.time.toMillis();
       let expected=d.end+d.duration+prev.data.get('cycleUsedMs',0)+specialRestDebt(prev.data);
-      return isKid(h) && d.keys().hasAll([
+      return (isKid(h)||isVoiceTimer(h,d.childId)) && d.keys().hasAll([
           'childId','start','end','duration','activityType','deviceId',
           'cycleFinal','exceptionPlay','pauseMs','pauseCount','createdAt','createdBy','edited'
         ])
@@ -1105,6 +1105,9 @@ service cloud.firestore {
               'play_pause','play_resume','mode_switch'
             ]
             && auditActionTouchesProfile(h,d))
+          ||
+          (d.actorRole == 'voice' && isVoiceTimer(h,d.childId)
+            && d.action in ['start','end','video_start','video_stop'] && auditActionTouchesProfile(h,d))
           ||
           (isParent(h) && d.actorRole == 'parent' && (
             (d.action in [
@@ -1736,6 +1739,67 @@ service cloud.firestore {
       return signedIn() && !hasMemberRecord(h) && exists(speakerConfigPath(h))
         && get(speakerConfigPath(h)).data.bridgeUid == request.auth.uid;
     }
+
+    // Explicitly opt-in voice timer permission for the existing non-member bridge.
+    // Never use this role for rewards, arbitrary profile edits, session edits or parent operations.
+    function voiceTimerConfigPath(h) {
+      return /databases/$(database)/documents/households/$(h)/googleHome/timerInput;
+    }
+    function validVoiceChild(c) {
+      return c is map && c.keys().hasAll(['enabled','device','speaker'])
+        && c.keys().hasOnly(['enabled','device','speaker'])
+        && c.enabled is bool && c.device in ['sw1','sw2']
+        && c.speaker is string && (c.speaker=='' || speakerUuid(c.speaker))
+        && (!c.enabled || speakerUuid(c.speaker));
+    }
+    function validVoiceTimerConfig(d) {
+      return d.keys().hasAll(['enabled','children']) && d.keys().hasOnly(['enabled','children'])
+        && d.enabled is bool && d.children is map
+        && d.children.keys().hasAll(['older','younger']) && d.children.keys().hasOnly(['older','younger'])
+        && validVoiceChild(d.children.older) && validVoiceChild(d.children.younger);
+    }
+    function isVoiceTimer(h,id) {
+      return id in ['older','younger'] && isSpeaker(h)
+        && get(speakerConfigPath(h)).data.enabled==true
+        && exists(voiceTimerConfigPath(h))
+        && get(voiceTimerConfigPath(h)).data.enabled==true
+        && get(voiceTimerConfigPath(h)).data.children[id].enabled==true;
+    }
+    function validVoiceTimerUpdate(h,id) {
+      let p=resource.data;
+      let n=request.resource.data;
+      let changed=n.diff(p).affectedKeys();
+      let starts=!dailyActive(p)&&dailyActive(n);
+      let ends=dailyActive(p)&&!dailyActive(n)&&changed.hasAny(['lastSessionId'])
+        && n.lastSessionId!=p.get('lastSessionId','')
+        && n.restStart>=request.time.toMillis()-60000 && n.restStart<=request.time.toMillis()+60000;
+      return isVoiceTimer(h,id) && (
+        (changed.hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance()))
+        ||
+        (!changed.hasAny(['lastSwitchSessionId']) && (starts||ends) &&
+          (dailyMode(p) ? (dailyRewardReady(p) && (starts?validDailyModeStart(h):validDailyModeFinish(h,id)))
+            : starts ? (changed.hasAny(['restException'])?validKidExceptionStart(h,id):
+                (n.activeStart>0?validV33PlayerUpdate(h,id):validKidVideoUpdate(h,id)))
+            : (hasActiveRestException(p)||p.get('cycleUsedMs',0)>0)?validKidSpecialEnd(h,id):
+                (p.activeStart>0?(p.get('pauseCount',0)>0?validKidPausedGameEnd(h,id):validV33PlayerUpdate(h,id)):
+                  (p.get('pauseCount',0)>0?validKidPausedVideoEnd(h,id):validKidVideoUpdate(h,id))))
+        )
+      );
+    }
+    function validVoiceTimerSession(h,sid) {
+      let d=request.resource.data;
+      return isVoiceTimer(h,d.childId)
+        && d.end is int && d.end>=request.time.toMillis()-60000 && d.end<=request.time.toMillis()+60000
+        && !d.get('transition',false)
+        && (d.get('dailyMode',false)==true ? validDailyModeSession(h,sid)
+          : !dailyMode(get(profilePath(h,d.childId)).data) && (
+            d.get('cycleFinal',false)==true ? validKidSpecialSession(h,sid)
+            : d.keys().hasAll(['pauseMs','activityType']) ? validKidPausedVideoSessionCreate(h,sid)
+            : d.keys().hasAll(['pauseMs','undoPrevious']) ? validKidPausedGameSessionCreate(h,sid)
+            : d.keys().hasAll(['activityType']) ? validKidVideoSessionCreate(h,sid)
+            : validV33SessionCreate(h,sid)
+          ));
+    }
     function speakerTime(s) { return s is string && s.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
     function speakerUuid(s) { return s is string && s.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'); }
     function speakerIdList(l) {
@@ -1877,6 +1941,11 @@ service cloud.firestore {
       match /googleHome/config {
         allow get: if isSpeaker(h);
         allow create, update: if isParent(h) && validSpeakerConfig(request.resource.data);
+        allow delete: if isParent(h);
+      }
+      match /googleHome/timerInput {
+        allow get: if isSpeaker(h);
+        allow create, update: if isParent(h) && validVoiceTimerConfig(request.resource.data);
         allow delete: if isParent(h);
       }
       match /googleHome/status {
@@ -2061,6 +2130,7 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /profiles/{playerId} {
+        allow update: if validVoiceTimerUpdate(h,playerId);
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
@@ -2104,6 +2174,8 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /sessions/{sid} {
+        allow list: if request.query.limit != null && request.query.limit <= 501 && isVoiceTimer(h,resource.data.childId);
+        allow create: if validVoiceTimerSession(h,sid);
         allow read: if isMember(h);
         allow create: if request.resource.data.get('dailyMode',false)==true && isMember(h) && validDailyModeSession(h,sid);
         allow create: if request.resource.data.get('dailyMode',false)!=true && isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
