@@ -2175,8 +2175,6 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /sessions/{sid} {
-        allow list: if request.query.limit != null && request.query.limit <= 501 && isVoiceTimer(h,resource.data.childId);
-        allow create: if validVoiceTimerSession(h,sid);
         allow read: if isMember(h);
         allow create: if request.resource.data.get('dailyMode',false)==true && isMember(h) && validDailyModeSession(h,sid);
         allow create: if request.resource.data.get('dailyMode',false)!=true && isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
@@ -2209,6 +2207,10 @@ service cloud.firestore {
         allow update: if isParent(h);
         allow delete: if isKid(h) && resource.data.get('dailyMode',false)!=true && !dailyMode(get(profilePath(h,resource.data.childId)).data) && validV33SessionDelete(h);
         allow create: if request.resource.data.get('dailyMode',false)!=true && isParent(h) && validParentForgottenSessionCreate(h,sid);
+        // Voice needs only the current JST day's completed history for video baseline migration.
+        allow list: if request.query.limit != null && request.query.limit <= 501
+          && resource.data.end >= videoDayStart(request.time.toMillis()) && isVoiceTimer(h,resource.data.childId);
+        allow create: if validVoiceTimerSession(h,sid);
       }
       match /auditLogs/{logId} {
         allow read: if isParent(h);
