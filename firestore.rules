@@ -1731,7 +1731,7 @@ service cloud.firestore {
     }
 
     // Dedicated Google Home bridge identity. Not a family member; cannot write
-    // profiles, rewards, sessions, settings, inventory, or other family records.
+    // family records except the explicitly enabled, child-scoped timer transitions below.
     function speakerConfigPath(h) {
       return /databases/$(database)/documents/households/$(h)/googleHome/config;
     }
@@ -1776,7 +1776,8 @@ service cloud.firestore {
       return isVoiceTimer(h,id) && (
         (changed.hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance()))
         ||
-        (!changed.hasAny(['lastSwitchSessionId']) && (starts||ends) &&
+        (!changed.hasAny(['lastSwitchSessionId']) && (starts||ends)
+          && (!starts || n.activeStart<=0 || n.deviceId==(dailyMode(p)?'sw1':get(voiceTimerConfigPath(h)).data.children[id].device)) &&
           (dailyMode(p) ? (dailyRewardReady(p) && (starts?validDailyModeStart(h):validDailyModeFinish(h,id)))
             : starts ? (changed.hasAny(['restException'])?validKidExceptionStart(h,id):
                 (n.activeStart>0?validV33PlayerUpdate(h,id):validKidVideoUpdate(h,id)))
@@ -2130,7 +2131,6 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /profiles/{playerId} {
-        allow update: if validVoiceTimerUpdate(h,playerId);
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
@@ -2171,6 +2171,7 @@ service cloud.firestore {
           || validV33UndoEnd(h, playerId)
           || validKidManualRestUpdate(h, playerId)
           )))))) && playerId in ['older','younger'];
+        allow update: if validVoiceTimerUpdate(h,playerId);
         allow delete: if false;
       }
       match /sessions/{sid} {
