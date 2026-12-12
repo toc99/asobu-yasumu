@@ -80,6 +80,21 @@ else{
   const vfull='v338-voice-vfull';await seed(vfull,{...base,dailyVideoUsage:{day,usedMs:30*MIN}});
   await assert.rejects((await ops(vfull)).startVideo('older'),/使い切り/);
  });
+ test('bridge history query requires enabled child, JST day and bounded limit',async()=>{
+  const h='v338-voice-history',now=Date.now(),start=daily.videoDayStart(now);
+  await seed(h);
+  await env.withSecurityRulesDisabled(async c=>{
+   const d=c.firestore();await setDoc(ref(d,h,'sessions','current'),{childId:'older',end:now});
+   await setDoc(ref(d,h,'sessions','other'),{childId:'younger',end:now});
+   await setDoc(ref(d,h,'sessions','old'),{childId:'older',end:start-1});
+  });
+  const {query,where,orderBy,limit,getDocsFromServer}=dbApi,rows=collection(db,'households',h,'sessions');
+  const q=(id,from)=>query(rows,where('childId','==',id),where('end','>=',from),orderBy('end','desc'),limit(501));
+  const result=await assertSucceeds(getDocsFromServer(q('older',start)));assert.equal(result.size,1);
+  await assertFails(getDocsFromServer(q('younger',start)));
+  await assertFails(getDocsFromServer(q('older',start-86400000)));
+  await assertFails(getDocsFromServer(query(rows,limit(501))));
+ });
  test('parent can save and revoke child-scoped settings; bridge cannot',async()=>{
   const h='v338-voice-config';await seed(h,{}, {config:false});
   await assertSucceeds(setDoc(ref(parent,h,'googleHome','timerInput'),config));
