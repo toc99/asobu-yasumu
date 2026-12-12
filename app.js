@@ -1,21 +1,21 @@
-import {createTimerPolicy} from './timer-policy.js?v=3.37.1';
-import {createTimerOperations} from './timer-operations.js?v=3.37.1';
+import {createTimerPolicy} from './timer-policy.js?v=3.38.0';
+import {createTimerOperations} from './timer-operations.js?v=3.38.0';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.37.1';
-import {effectivePausedMillis} from './pause-timing.js?v=3.37.1';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.37.1';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js?v=3.37.1';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.37.1';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.37.1';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.37.1';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.37.1';
-import {setupFeedback} from './feedback.js?v=3.37.1';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.37.1';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.37.1';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.38.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.38.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.38.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js?v=3.38.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.38.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.38.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.38.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.38.0';
+import {setupFeedback} from './feedback.js?v=3.38.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.38.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.38.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.37.1';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.38.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -163,7 +163,7 @@ function renderAudit(){const node=$('audit-list');if(!node)return;
   const entries=model.auditLogs;
   node.innerHTML=entries.length?entries.map(a=>{
     const created=stampMillis(a.createdAt);
-    const who=a.actorRole==='parent'?parentName(a.actorUid,created):a.actorRole==='kid'?'子ども用iPad':'不明';
+    const who=a.actorRole==='parent'?parentName(a.actorUid,created):a.actorRole==='kid'?'子ども用iPad':a.actorRole==='voice'?'Google Home':'不明';
     const target=ids.includes(a.childId)?playerLabel(a.childId):'家族全体';
     return `<div class="audit-entry"><div class="audit-head"><strong>${safe(AUDIT_ACTIONS[a.action]||a.action)} · ${safe(target)}</strong><span>${created?safe(new Date(created).toLocaleString('ja-JP')):'日時確認中'} · ${safe(who)}</span></div><div class="audit-values"><span>変更前：${safe(a.before||'—')}</span><span>変更後：${safe(a.after||'—')}</span></div></div>`;
   }).join(''):'<p class="empty">v3.4導入後の操作履歴はまだありません。</p>';
@@ -3170,8 +3170,8 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.37.1').then(({setupGoogleHome})=>{
-    googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
+  if(isParentPage)import('./google-home-ui.js?v=3.38.0').then(({setupGoogleHome})=>{
+    googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast,playerLabel});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
   renderReleaseNotes();
