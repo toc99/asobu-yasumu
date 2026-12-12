@@ -123,8 +123,8 @@ async function runCommand(command){
   }
  }
  const volume=Number.isInteger(cfg.volume)&&cfg.volume>=5&&cfg.volume<=80?cfg.volume:30;
- const feedback=await speak(selected.speaker,volume,message);
- return {status,body:{result,feedback}};
+ void speak(selected.speaker,volume,message).then(value=>console.log('Voice feedback: '+value));
+ return {status,body:{result,feedback:'requested'}};
 }
 const server=createVoiceTimerReceiver({token,async handle(command){
  if(!live)return {status:200,body:{mode:'preview',command}};
