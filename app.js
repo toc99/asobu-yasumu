@@ -1,3 +1,4 @@
+import {createTimerPolicy} from './timer-policy.js?v=3.37.1';
 import {createTimerOperations} from './timer-operations.js?v=3.37.1';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
@@ -37,6 +38,7 @@ const overlap = (s,e,a,b) => Math.max(0, Math.min(e,b)-Math.max(s,a));
 const defaultSettings = () => ({devices:{sw1:'Switch',sw2:'Switch2'},reminderMinutes:60,videoLimitMinutes:30,allowKidPokedexLinks:false,nightPause:{enabled:false,start:'22:00',end:'07:00',startMinutes:1320,endMinutes:420,enabledAt:0}});
 const playerBase = (id) => ({name:id==='older'?'子ども1':'子ども2',birthDate:'',gender:'neutral',activeStart:0,deviceId:null,startedAt:null,endedAt:null,restStart:0,restUntil:0,manualRestUntil:0,manualRestMinutes:0,manualRestSetAt:null,manualRestSetBy:'',manualRestSetRole:'',lastDuration:0,lastSessionId:'',nightResumeAt:null,nightResumeWindowEnd:0,videoStartedAt:null,videoDurationMinutes:0,updatedAt:null});
 const model = {profiles:{},settings:defaultSettings(),sessions:[],presence:null,fromCache:true,ready:false,receivedAt:0,historyExtra:null,profilesServerConfirmed:false,settingsServerConfirmed:false,auditLogs:[],retroReports:[],retroReportsLoaded:false,retroReportsServerConfirmed:false,reportSessions:[],reportLoaded:false,reportFromCache:true,reportTruncated:false,rewards:[],rewardsLoaded:false,rewardsServerConfirmed:false,activityRequests:[],activityLoaded:false,activityServerConfirmed:false,bonusGrants:[],bonusLoaded:false,bonusServerConfirmed:false,pokemonReleaseEvents:[],pokemonReleaseLoaded:false,pokemonReleaseServerConfirmed:false,pokemonInventories:{older:null,younger:null},inventoryLoaded:{older:false,younger:false},inventoryError:{older:'',younger:''}};
+const {clockMinute,pausePolicy,nightWindow,nightResumeMillis,eligibleSlice,advanceEligible,eligibleElapsed,normalRestEnd,restEnd,normalWaitRemaining,manualWaitRemaining,waitingRemaining,totalPausedMillis,activeElapsed,videoStartedMillis,videoLimitOf,videoHistoryBaseline,videoDayRemaining,exceptionOffer,exceptionActive,cycleUsedMs,exceptionDebt,exceptionStartChange,closeExceptionChange,specialTotalMs,specialRestUntil,specialSession}=createTimerPolicy({model,ids,serverTimestamp:()=>dbApi.serverTimestamp()});
 let firebase, authApi, dbApi, auth, db, uid, role, paths, cleanups=[], busy=false, pendingStart=null, pendingEnd=null, editingId=null, lastSettingsHash='', historiesLastLoaded=0;
 let selectedDay=dayStart(Date.now()), historyTab='home', toastHandle=null, familyInitialized=false, pendingManual=null, pendingRestOverride=null;
 // v3.12.0 UI state: no Firestore write, shared selection across the collection views.
@@ -68,29 +70,15 @@ function undoKind(p, now=Date.now()){
   return null;
 }
 // 夜間待ち時間の持ち越し。計算の基準時刻はJST（夏時間なし）。
-function clockMinute(value){
-  if(typeof value!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
-  const [h,m]=value.split(':').map(Number);return h*60+m;
-}
-function pausePolicy(){
-  const obj=model.settings?.nightPause||{};
-  const start=clockMinute(obj.start),end=clockMinute(obj.end);
-  if(obj.enabled!==true||start===null||end===null||start<=end)return null;
-  return {start,end,enabledAt:Math.max(0,Number(obj.enabledAt)||0)};
-}
-function nightWindow(t,policy){
-  const day=Math.floor((t+JST_OFFSET)/DAY)*DAY-JST_OFFSET;
-  const minute=(t-day)/MIN;
-  if(minute<policy.end)return {paused:true,until:day+policy.end*MIN};
-  if(minute>=policy.start)return {paused:true,until:day+DAY+policy.end*MIN};
-  return {paused:false,until:day+policy.start*MIN};
-}
+
+
+
 function isNightPaused(now=Date.now(),policy=pausePolicy()){
   return !!policy && now>=policy.enabledAt && nightWindow(now,policy).paused;
 }
 // 子どもごとに、当夜の夜間停止だけを「いまから消化」に切り替える。
 // Firestoreの時刻を使い、他の夜や前倒し前の時間には遡及させない。
-function nightResumeMillis(p){return stampMillis(p?.nightResumeAt);}
+
 function resumedForWindow(p,t,policy=pausePolicy()){
   if(!policy || !p)return false;
   const start=nightResumeMillis(p),end=Number(p.nightResumeWindowEnd)||0;
@@ -102,15 +90,7 @@ function resumedForWindow(p,t,policy=pausePolicy()){
 function resumedThisNight(p,now=Date.now(),policy=pausePolicy()){
   return resumedForWindow(p,now,policy);
 }
-function eligibleSlice(t,policy,resumeAt=0,resumeWindowEnd=0){
-  const win=nightWindow(t,policy);
-  if(!win.paused)return {eligible:true,until:win.until};
-  const matching=resumeAt>0&&resumeWindowEnd===win.until
-    && nightWindow(resumeAt,policy).paused&&nightWindow(resumeAt,policy).until===win.until;
-  if(!matching)return {eligible:false,until:win.until};
-  if(t<resumeAt)return {eligible:false,until:Math.min(win.until,resumeAt)};
-  return {eligible:true,until:win.until};
-}
+
 function canEarlyResume(p,now=Date.now()){
   const policy=pausePolicy();
   if(isParentPage||!p||p.activeStart>0||videoStartedMillis(p)>0||!canOperate()||!policy||!isNightPaused(now,policy)||!canResumeInMorning(now,policy.end))return false;
@@ -124,39 +104,9 @@ function hasNightResumeRuleConfig(){
     && cfg.startMinutes===policy.start&&cfg.endMinutes===policy.end;
 }
 // 消化対象時間だけを進める。ページを閉じても、同じ開始時刻・時間帯から同じ終了予定を再現できる。
-function advanceEligible(start,duration,policy=pausePolicy(),resumeAt=0,resumeWindowEnd=0){
-  if(!(duration>0))return start;
-  if(!policy)return start+duration;
-  let t=start,left=duration;
-  for(let i=0;left>0&&i<2000;i++){
-    if(t<policy.enabledAt){const step=Math.min(left,policy.enabledAt-t);left-=step;t+=step;continue;}
-    const window=eligibleSlice(t,policy,resumeAt,resumeWindowEnd);
-    if(!window.eligible){t=window.until;continue;}
-    const step=Math.min(left,window.until-t);
-    if(step<=0)throw Error('夜間時間帯の計算に失敗しました');
-    left-=step;t+=step;
-  }
-  if(left>0)throw Error('待ち時間が長すぎます');
-  return t;
-}
-function eligibleElapsed(start,end,policy=pausePolicy(),resumeAt=0,resumeWindowEnd=0){
-  if(!(end>start))return 0;
-  if(!policy)return end-start;
-  let t=start,result=0;
-  for(let i=0;t<end&&i<2000;i++){
-    if(t<policy.enabledAt){const next=Math.min(end,policy.enabledAt);result+=next-t;t=next;continue;}
-    const window=eligibleSlice(t,policy,resumeAt,resumeWindowEnd),next=Math.min(end,window.until);
-    if(window.eligible)result+=next-t;
-    t=next;
-  }
-  return result;
-}
-function normalRestEnd(p){
-  const raw=Number(p?.restUntil)||0,start=Number(p?.restStart)||0;
-  const policy=pausePolicy();
-  if(!policy||raw<=start||raw<=policy.enabledAt)return raw;
-  return Math.max(raw,advanceEligible(start,raw-start,policy,nightResumeMillis(p),Number(p?.nightResumeWindowEnd)||0));
-}
+
+
+
 
 /* v3.12.1: 夜間の持ち越し休憩を、既存の時間計算を変えずに可視化する。 */
 function nightCarryoverInfo(p,now=Date.now()){
@@ -218,37 +168,17 @@ function renderAudit(){const node=$('audit-list');if(!node)return;
     return `<div class="audit-entry"><div class="audit-head"><strong>${safe(AUDIT_ACTIONS[a.action]||a.action)} · ${safe(target)}</strong><span>${created?safe(new Date(created).toLocaleString('ja-JP')):'日時確認中'} · ${safe(who)}</span></div><div class="audit-values"><span>変更前：${safe(a.before||'—')}</span><span>変更後：${safe(a.after||'—')}</span></div></div>`;
   }).join(''):'<p class="empty">v3.4導入後の操作履歴はまだありません。</p>';
 }
-function restEnd(p){return Math.max(normalRestEnd(p),p?.manualRestUntil||0);}
+
 function restWasOverridden(p){const at=stampMillis(p?.restOverrideAt);return at>0&&Math.abs(at-(Number(p?.restStart)||0))<60000;}
-function normalWaitRemaining(p, now=Date.now()){
-  const raw=Number(p?.restUntil)||0,start=Number(p?.restStart)||0,policy=pausePolicy();
-  if(!policy||raw<=start||raw<=policy.enabledAt)return Math.max(0,raw-now);
-  return Math.max(0,(raw-start)-eligibleElapsed(start,now,policy,nightResumeMillis(p),Number(p?.nightResumeWindowEnd)||0));
-}
-function manualWaitRemaining(p, now=Date.now()){
-  const until=Number(p?.manualRestUntil)||0;
-  if(until<=now)return 0;
-  const started=stampMillis(p.manualRestSetAt),policy=pausePolicy();
-  // Older v3.3 manual waits retain their already recorded end time.
-  if(!policy||!started||started<policy.enabledAt)return until-now;
-  const minutes=Number(p.manualRestMinutes)||0;
-  if(minutes<=0)return until-now;
-  return Math.max(0,Math.min(until-now,minutes*MIN-eligibleElapsed(started,now,policy,nightResumeMillis(p),Number(p?.nightResumeWindowEnd)||0)));
-}
-function waitingRemaining(p,now=Date.now()){
-  return Math.max(normalWaitRemaining(p,now),manualWaitRemaining(p,now));
-}
+
+
+
 
 /* v3.12.4: 一時停止の累積はFirestoreに保存。休憩の計測は終了した時点で開始する。 */
 function pauseStartedMillis(p){return Math.floor(stampMillis(p?.pauseStartedAt));}
 function isPlayPaused(p){return pauseStartedMillis(p)>0&&(Number(p?.activeStart)>0||videoStartedMillis(p)>0);}
-function totalPausedMillis(p,now=Date.now()){
-  // No pauses in this session => never inherit a stale pauseTotalMs from a previous session.
-  return effectivePausedMillis(p,now);
-}
-function activeElapsed(p,start,now=Date.now()){
-  return start>0?Math.max(0,now-start-totalPausedMillis(p,now)):0;
-}
+
+
 function videoElapsed(p,now=Date.now()){return activeElapsed(p,videoStartedMillis(p),now);}
 function activeSessionOverlap(session,start,end){
   const wall=Math.max(0,(Number(session.end)||0)-(Number(session.start)||0));
@@ -2001,14 +1931,11 @@ function renderAlerts(now=Date.now()){
 // v3.8: 動画視聴も画面利用時間として履歴に保存し、終了時に同時間の休憩を設定。
 // iPadでYouTubeを開いている間のお知らせは、別途iPad標準の「タイマーを開始」ショートカットを使用する。
 const VIDEO_SHORTCUT_NAME = 'あそぶやすむ動画タイマー';
-function videoStartedMillis(p){const ms=stampMillis(p?.videoStartedAt);return ms>0?Math.floor(ms):0;}
-function videoLimitOf(p){const n=Number(p?.videoDurationMinutes);return Number.isInteger(n)&&n>=1&&n<=240?n:30;}
+
+
 function cycleVideoUsedMs(p){return recordedVideoMillis(p);}
-function videoHistoryBaseline(p,now){
- const id=ids.find(id=>model.profiles[id]===p);
- return id?historicalVideoUsage(model.sessions,id,now):0;
-}
-function videoDayRemaining(p,now=Date.now(),limit=dailyVideoLimit(model.settings),baseline=videoHistoryBaseline(p,now)){return dailyVideoRemaining(p,limit,now,baseline);}
+
+
 function videoDueMillis(p,now=Date.now()){const due=dailyVideoDeadline(p,dailyVideoLimit(model.settings),now,videoHistoryBaseline(p,now));return due&&isDailyMode(p)?Math.min(due,dailyPlayDeadline(p,now)):due;}
 // Legacy completed sessions are counted on first use of the day. New transactions persist the authoritative total.
 async function readVideoDayBaseline(id){
@@ -2066,23 +1993,15 @@ function checkVideoNotices(now=Date.now()){
   }
 }
 // v3.17.0: 保護者承認制の例外利用。以前の休憩残量を消さず次回に繰り越す。
-function exceptionOffer(p,now=Date.now()){
-  if(isDailyMode(p))return false;
-  const e=p?.restException;
-  return e?.state==='offered' && Number(e.expiresAt)>now && Number(e.debtMs)>0 && [15,30,60].includes(Number(e.maxMinutes));
-}
-function exceptionActive(p){return p?.restException?.state==='active';}
-function cycleUsedMs(p){return Math.max(0,Number(p?.cycleUsedMs)||0);}
-function exceptionDebt(p){return exceptionActive(p)?Math.max(0,Number(p.restException.debtMs)||0):0;}
-function exceptionStartChange(p){
-  return exceptionOffer(p)?{restException:{...p.restException,state:'active',startedAt:dbApi.serverTimestamp()}}:{};
-}
-function closeExceptionChange(p){
-  return exceptionActive(p)?{restException:{...p.restException,state:'used',finishedAt:dbApi.serverTimestamp()}}:{};
-}
-function specialTotalMs(p,duration){return totalCycleUseMs(cycleUsedMs(p),duration);}
-function specialRestUntil(p,end,duration){return restEndWithDebt(Number(p.restUntil)||0,end,cycleUsedMs(p),duration,exceptionDebt(p));}
-function specialSession(p){return exceptionActive(p)||cycleUsedMs(p)>0;}
+
+
+
+
+
+
+
+
+
 function predictedPlayableTime(p,now,mode){
   const used=mode==='watching'?videoElapsed(p,now):gameDuration(p,now);
   return projectNextPlayableTime(now,used,cycleUsedMs(p),Number(p.restUntil)||0,
