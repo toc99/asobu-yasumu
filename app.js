@@ -1,19 +1,19 @@
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.37.1';
-import {effectivePausedMillis} from './pause-timing.js?v=3.37.1';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime} from './cycle-policy.js?v=3.37.1';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js?v=3.37.1';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.37.1';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.37.1';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.37.1';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.37.1';
-import {setupFeedback} from './feedback.js?v=3.37.1';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.37.1';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.37.1';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.38.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.38.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.38.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js?v=3.38.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.38.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.38.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.38.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.38.0';
+import {setupFeedback} from './feedback.js?v=3.38.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.38.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.38.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.37.1';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.38.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -2087,12 +2087,22 @@ function predictedPlayableTime(p,now,mode){
   return projectNextPlayableTime(now,used,cycleUsedMs(p),Number(p.restUntil)||0,
     Number(p.manualRestUntil)||0,exceptionDebt(p),advanceEligible);
 }
+function liveCarryText(p,now,mode){
+  const used=mode==='watching'?videoElapsed(p,now):gameDuration(p,now);
+  const info=carryoverForecast(p,model.settings,now,used);
+  if(!info)return '';
+  const morning=dateKey(info.morning)===dateKey(now)?'今朝':'明日';
+  if(info.carryMs>0)return morning+'への持ち越し予定 '+brief(info.carryMs);
+  if(info.untilMs<=0)return 'これから遊ぶと休憩が'+morning+'に持ち越されるよ';
+  return '持ち越し発生まで '+hms(info.untilMs);
+}
 function stopForecastText(p,now,mode,junior=false){
   if(isDailyMode(p))return dailyPlayRemaining(p,now)>0?'今日の利用枠内なら、終了後も利用できます。':'今日の利用時間を使い切ったよ。終了しよう。';
   const due=predictedPlayableTime(p,now,mode);
   const when=dateKey(now)===dateKey(due)?clock(due):dateTime(due);
-  return junior?'いま やめたら、つぎに あそべるのは '+when+' だよ'
-    :'今やめたら次に遊べる時間は '+when;
+  const text=junior?'いま やめたら、つぎに あそべるのは '+when+' だよ':'今やめたら次に遊べる時間は '+when;
+  const carry=liveCarryText(p,now,mode);
+  return text+(carry?' ／ '+carry:'');
 }
 async function grantRestException(id){
   if(!isParentPage||!ids.includes(id)||!canOperate())return;
@@ -2416,7 +2426,7 @@ function renderPlayers(now=Date.now()){
     const subtitle = age === null ? '年齢未設定' : `${age}さい`;
     return `<article class="player ${themeFor(p)} ${junior?'age-junior':''} ${!isParentPage&&id===focusChild?'ui-player-focused':''}" data-player-id="${id}" data-age-mode="${junior?'junior':'standard'}"><div class="player-head"><div><div class="player-name"><span class="emoji">${symbolFor(p)}</span>${safe(playerLabel(id))}</div><div class="player-sub">${safe(subtitle)}${junior?' · 🌱 やさしい がめん':''}</div></div><span class="pill ${st}">${junior?juniorTitle:title}</span></div>
       <div class="big-time"><div class="caption">${junior?juniorMainTitle:mainTitle}</div><div class="digits">${hms(summaryFor(p,now))}</div><div class="detail">${safe(dailyMode&&st==='ready'?(dailyExhausted?'今日の利用時間はおしまい。明日また遊ぼう。':'残り時間の中で遊ぼう。'):junior?juniorSub:sub)}</div></div>
-      <div class="progress"><i style="width:${progress.toFixed(1)}%"></i></div><div class="forecast"><strong>${junior?'⏰ じかんの おやくそく':st==='playing'?'⏰ いま終わったら':st==='watching'?'📺 いま終わったら':st==='resting'?'⌛ 前の利用時間':'✨ じぶんでじかんを決めよう'}</strong><div class="forecast-line">${safe(junior?juniorDetail:detail)}</div>${!dailyMode&&!junior&&st==='playing'?'<small>あと5分あそぶと、休憩時間も5分増えるよ</small>':''}</div>
+      <div class="progress"><i style="width:${progress.toFixed(1)}%"></i></div><div class="forecast"><strong>${junior?'⏰ じかんの おやくそく':st==='playing'?'⏰ いま終わったら':st==='watching'?'📺 いま終わったら':st==='resting'?'⌛ 前の利用時間':'✨ じぶんでじかんを決めよう'}</strong><div class="forecast-line">${safe(junior?juniorDetail:detail)}</div>${!dailyMode&&!junior&&st==='playing'&&!pausePolicy()?'<small>あと5分あそぶと、休憩時間も5分増えるよ</small>':''}</div>
       <div class="player-primary-actions">${actions}${pauseAction}${modeSwitch}${videoAction}${dailyBadge}${isParentPage&&dailyMode&&(st==='playing'||st==='watching')?`<button class="btn outline" data-daily-parent-stop="${id}:${st==='playing'?'game':'video'}" ${busy||!canOperate()?'disabled':''}>利用を終了（保護者）</button>`:''}</div>${pausedNote}${cycleNote}${exceptionNote}${carryBadge}${undoAction}${!isParentPage?retroAction:''}${penaltyBanner}${pokemonReward}
       <details class="player-tools" data-player-tools="${id}" ${keepOpen.has(id)?'open':''}>
         <summary>⏳ 待ち時間の調整・その他の操作</summary>
@@ -3374,7 +3384,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.37.1').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.38.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
