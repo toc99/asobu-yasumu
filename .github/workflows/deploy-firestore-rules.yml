@@ -24,7 +24,7 @@ jobs:
     name: Test application and Firestore Rules
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: ${{ (github.ref == 'refs/heads/main' && vars.MSYS_DEPLOY_PAUSED != 'true') && (github.event_name != 'workflow_dispatch' || (inputs.expected_sha != '' && inputs.expected_sha == github.sha)) }}
+    if: ${{ (github.ref == 'refs/heads/main' && vars.MSYS_DEPLOY_PAUSED != 'true') && ((github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && inputs.expected_sha == github.sha) || (github.event_name != 'workflow_dispatch' && vars.MSYS_REQUIRE_REVIEWED_RELEASE != 'true')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +54,7 @@ jobs:
   deploy:
     name: Publish rules to Firebase (OIDC, no JSON key)
     needs: verify
-    if: ${{ (github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != '' && vars.MSYS_DEPLOY_PAUSED != 'true') && (github.event_name != 'workflow_dispatch' || (inputs.expected_sha != '' && inputs.expected_sha == github.sha)) }}
+    if: ${{ (github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != '' && vars.MSYS_DEPLOY_PAUSED != 'true') && ((github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && inputs.expected_sha == github.sha) || (github.event_name != 'workflow_dispatch' && vars.MSYS_REQUIRE_REVIEWED_RELEASE != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -98,7 +98,7 @@ jobs:
   needs-configuration:
     name: One-time Google Cloud setup required
     needs: verify
-    if: ${{ (github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER == '') && (github.event_name != 'workflow_dispatch' || (inputs.expected_sha != '' && inputs.expected_sha == github.sha)) }}
+    if: ${{ (github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER == '') && ((github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && inputs.expected_sha == github.sha) || (github.event_name != 'workflow_dispatch' && vars.MSYS_REQUIRE_REVIEWED_RELEASE != 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -115,7 +115,7 @@ jobs:
   pages:
     name: Publish tested web assets after Rules
     needs: [verify, deploy]
-    if: ${{ (github.ref == 'refs/heads/main' && vars.MSYS_PAGES_AUTO_ENABLED == 'true' && vars.MSYS_DEPLOY_PAUSED != 'true') && (github.event_name != 'workflow_dispatch' || (inputs.expected_sha != '' && inputs.expected_sha == github.sha)) }}
+    if: ${{ (github.ref == 'refs/heads/main' && vars.MSYS_PAGES_AUTO_ENABLED == 'true' && vars.MSYS_DEPLOY_PAUSED != 'true') && ((github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && inputs.expected_sha == github.sha) || (github.event_name != 'workflow_dispatch' && vars.MSYS_REQUIRE_REVIEWED_RELEASE != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
