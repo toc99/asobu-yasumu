@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {carryoverForecast,completedCarryover} from '../cycle-policy.js';
+import {carryoverForecast,completedCarryover,observeCarryResume} from '../cycle-policy.js';
 import {timedEvents,defaultConfig} from '../google-home-policy.js';
 import {liveEvent} from '../google-home-queue.js';
 const ms=s=>Date.parse('2026-12-14T'+s+':00+09:00');
@@ -64,4 +64,18 @@ test('separate child keys, disabled warnings, and quiet hours',()=>{
  const late={activeStart:ms('22:00'),startedAt:ts(ms('22:00'))};
  const event=timedEvents({older:late},settings,c,ms('22:00')).find(e=>e.type==='carryBegin');
  assert.equal(liveEvent(event,c,{older:late},settings,ms('22:00')),null);
+});
+
+test('freshly observed resume after the crossing is announced, but cold restart cannot replay',()=>{
+ const c={...defaultConfig(),enabled:true,types:{carryBegin:true}};
+ const paused={...p,pauseCount:1,pauseStartedAt:ts(ms('21:10'))};
+ const next={...p,pauseCount:1,pauseTotalMs:20*M,pauseStartedAt:null,updatedAt:ts(ms('21:30'))};
+ const now=ms('21:30');
+ assert.equal(timedEvents({older:next},settings,c,now).length,0);
+ const observed=observeCarryResume(paused,next,now);
+ const e=timedEvents({older:observed},settings,c,now).find(e=>e.type==='carryBegin');
+ assert.ok(e);assert.equal(e.at,now);
+ assert.ok(liveEvent(e,c,{older:observeCarryResume(observed,next,now+1000)},settings,now+1000));
+ assert.equal(observeCarryResume(undefined,next,now).carryResumeObservedAt,0);
+ assert.equal(observeCarryResume(paused,next,now+120000).carryResumeObservedAt,0);
 });

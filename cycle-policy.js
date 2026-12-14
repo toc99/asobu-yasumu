@@ -62,3 +62,18 @@ export function completedCarryover(p,settings){
   if(resumeAt<=pauseStart)return null;
   return {stop,morning,resumeAt,carryMs:raw-pauseStart};
 }
+
+// Keep a fresh, locally observed resume timestamp, never written back to Firestore.
+// A restart with no preceding snapshot deliberately does not replay a past crossing.
+export function observeCarryResume(previous,next,now=Date.now()){
+  if(!next)return null;
+  const active=p=>Number(p?.activeStart)||carryStamp(p?.videoStartedAt);
+  const same=active(next)>0&&active(previous)===active(next)&&Boolean(previous?.activeStart)===Boolean(next.activeStart);
+  let at=0;
+  if(same&&!carryStamp(next.pauseStartedAt)){
+    const updated=carryStamp(next.updatedAt);
+    at=carryStamp(previous?.pauseStartedAt)>0&&updated>=carryStamp(previous.pauseStartedAt)&&updated<=now&&now-updated<90000
+      ?updated:Number(previous?.carryResumeObservedAt)||0;
+  }
+  return {...next,carryResumeObservedAt:at};
+}
