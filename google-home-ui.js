@@ -1,4 +1,4 @@
-import {defaultConfig,TYPES,stamp,ROUTE_TYPES,speakerIds,knownSpeakers,MAX_SPEAKERS,normalizeClock,compactRoutes,effectiveRouteIds,editRouteCell} from './google-home-policy.js?v=3.34.0';
+import {defaultConfig,TYPES,stamp,ROUTE_TYPES,speakerIds,knownSpeakers,MAX_SPEAKERS,normalizeClock,compactRoutes,effectiveRouteIds,editRouteCell} from './google-home-policy.js?v=3.38.0';
 import {monitorView,selectMonitor,deliveryStats,duration,jstDay} from './google-home-monitor.js?v=3.34.0';
 const reasons={muted:'スピーカーがミュート中',media_busy:'音楽・動画の再生または一時停止中',other_app:'別のCastアプリが使用中（状態を確認できない）',status_unavailable:'スピーカーの状態を取得できない',speaker_not_unique:'指定したスピーカーが見つからない、または同名の機器が複数ある',tts_failed:'日本語音声生成に失敗',tts_duration:'音声の長さが範囲外',receiver_no_start:'スピーカーで音声再生が開始されない',receiver_no_finish:'音声再生完了を確認できない',cast_error:'Cast通信または音声配信エラー',timeout:'処理タイムアウト',process_error:'Pythonの実行または応答エラー',stale:'通知の有効時間切れ・設定変更',queue_full:'待機上限に達したためスキップ',interrupted:'再生中に連携PCが停止したため再送なし'};
 export function setupGoogleHome({dbApi,db,householdId,toast}){
@@ -7,8 +7,8 @@ export function setupGoogleHome({dbApi,db,householdId,toast}){
  const statusRef=dbApi.doc(db,'households',householdId,'googleHome','status');
  const monitorRef=dbApi.doc(db,'households',householdId,'googleHome','monitor');
  const form=root.querySelector('form'),get=id=>root.querySelector('#gh-'+id);
- const fields=['bridgeUid','speaker','volume','gameMinutes','warningMinutes','forgottenMinutes','quietStart','quietEnd','bedtime'];
- const numeric=new Set(['volume','gameMinutes','warningMinutes','forgottenMinutes']);
+ const fields=['bridgeUid','speaker','volume','gameMinutes','warningMinutes','forgottenMinutes','carryWarningMinutes','quietStart','quietEnd','bedtime'];
+ const numeric=new Set(['volume','gameMinutes','warningMinutes','forgottenMinutes','carryWarningMinutes']);
  const switches=get('types');for(const [key,label] of Object.entries(TYPES)){
    const line=document.createElement('label'),input=document.createElement('input');line.className='gh-check-row';input.type='checkbox';input.name=key;
    const caption=document.createElement('span');caption.textContent=label;line.append(input,caption);switches.append(line);
@@ -18,8 +18,8 @@ export function setupGoogleHome({dbApi,db,householdId,toast}){
  const queueReady=()=>status?.bridgeUid===cfg.bridgeUid&&status?.queue?.version===1&&Date.now()-stamp(status.updatedAt)>=-30000&&Date.now()-stamp(status.updatedAt)<150000;
  const typeLabel=t=>ROUTE_TYPES[t]||'通知';
  const times=new Set(['quietStart','quietEnd','bedtime']);
- const bounds={volume:[5,80],gameMinutes:[1,240],warningMinutes:[1,30],forgottenMinutes:[1,30]};
- const fieldLabels={volume:'通知音量',gameMinutes:'ゲームのお知らせ時間',warningMinutes:'終了予告',forgottenMinutes:'終了押し忘れの確認',quietStart:'静音開始時刻',quietEnd:'静音終了時刻',bedtime:'就寝準備時刻'};
+ const bounds={volume:[5,80],gameMinutes:[1,240],warningMinutes:[1,30],forgottenMinutes:[1,30],carryWarningMinutes:[0,10]};
+ const fieldLabels={volume:'通知音量',gameMinutes:'ゲームのお知らせ時間',warningMinutes:'終了予告',forgottenMinutes:'終了押し忘れの確認',carryWarningMinutes:'持ち越し事前予告',quietStart:'静音開始時刻',quietEnd:'静音終了時刻',bedtime:'就寝準備時刻'};
  function errorMessage(e){const code=String(e?.code||'unknown').replace(/^firestore\//,'');return ({'permission-denied':'保存権限または設定値の検証で拒否されました','unavailable':'通信できません','unauthenticated':'ログイン状態を確認してください','invalid-argument':'設定値が不正です','deadline-exceeded':'通信がタイムアウトしました'})[code]||'通信・保存エラー（'+(/^[a-z-]{1,50}$/.test(code)?code:'unknown')+'）';}
  function saveMessage(text){get('save-result').textContent=text;toast(text);}
  const routeType=get('route-type'),matrix=get('route-matrix'),matrixScroll=get('route-matrix-scroll');
@@ -222,6 +222,7 @@ export function setupGoogleHome({dbApi,db,householdId,toast}){
    if(numeric.has(name)){
     const value=Number(raw),[min,max]=bounds[name];
     if(!raw||!Number.isInteger(value)||value<min||value>max)return saveMessage(fieldLabels[name]+'は'+min+'〜'+max+'の整数を入力してください。');
+    if(name==='carryWarningMinutes'&&![0,1,3,5,10].includes(value))return saveMessage('持ち越し事前予告は0、1、3、5、10分から選択してください。');
     data[name]=value;
    }else if(times.has(name)){
     const value=normalizeClock(raw);
