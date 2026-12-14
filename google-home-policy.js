@@ -119,14 +119,15 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
     if(!combined){
      const info=carryoverForecast(p,settings,now,Math.max(0,now-start-pausedMs));
      if(info){
-      // One warning and crossing per child/night; mode changes do not repeat them.
-      const key=id+':'+info.stop;
+      // lastSessionId is updated on final stop, not on an intermediate mode switch.
+      const key=id+':'+(p.lastSessionId||'first')+':'+info.stop;
+      const morning=jstDay(now)===jstDay(info.morning)?'今朝':'明日';
       const m=[0,1,3,5,10].includes(c.carryWarningMinutes)?c.carryWarningMinutes:5;
-      if(m>0&&now<info.boundary)add('carryWarning',key,Math.max(start,info.boundary-m*MIN),name+'、あと'+Math.ceil(info.untilMs/MIN)+'分で、休憩時間が明日に持ち越されるようになるよ。');
+      if(m>0&&now<info.boundary)add('carryWarning',key,Math.max(start,info.boundary-m*MIN),name+'、あと'+Math.ceil(info.untilMs/MIN)+'分で、休憩時間が'+morning+'に持ち越されるようになるよ。');
       if(now>=info.boundary){
        const at=Math.max(start,info.boundary);
-       const rate=info.rate===2&&!(Number(p.restUntil)>now+Math.max(0,now-start-pausedMs)+(Number(p.cycleUsedMs)||0)+(p.restException?.state==='active'?(Number(p.restException.debtMs)||0):0))?'1分遊ぶごとに、明日の休憩時間が2分増えるよ。':'';
-       add('carryBegin',key,at,name+'、これから遊び続けると、休憩時間が明日に持ち越されるよ。'+rate);
+       const rate=info.rate===2&&!(Number(p.restUntil)>now+Math.max(0,now-start-pausedMs)+(Number(p.cycleUsedMs)||0)+(p.restException?.state==='active'?(Number(p.restException.debtMs)||0):0))?'1分遊ぶごとに、'+morning+'の休憩時間が2分増えるよ。':'';
+       add('carryBegin',key,at,name+'、これから遊び続けると、休憩時間が'+morning+'に持ち越されるよ。'+rate);
       }
      }
     }

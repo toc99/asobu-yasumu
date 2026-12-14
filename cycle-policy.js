@@ -42,7 +42,7 @@ export function carryoverForecast(p,settings,now,usedMs){
   const debt=Math.max(0,Number(p.cycleUsedMs)||0)+(p.restException?.state==='active'?Math.max(0,Number(p.restException.debtMs)||0):0);
   const raw=restEndWithDebt(Number(p.restUntil)||0,now,debt,usedMs);
   const anchor=now-usedMs;
-  const boundary=Math.max(start,enabledAt,Math.min(stop,Number(p.restUntil)>stop?start:(stop+anchor-debt)/2));
+  const boundary=Math.ceil(Math.max(start,enabledAt,Math.min(stop,Number(p.restUntil)>stop?start:(stop+anchor-debt)/2)));
   const carryMs=Math.max(0,raw-Math.max(now,stop));
   return {stop,morning,boundary,carryMs,untilMs:Math.max(0,boundary-now),rate:now<stop?2:1};
 }

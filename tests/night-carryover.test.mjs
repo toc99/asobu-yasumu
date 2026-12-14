@@ -43,3 +43,25 @@ test('rest start, morning and early resume',()=>{
  assert.deepEqual(timedEvents({older:q},settings,c,morning).map(e=>e.type),['carryResume']);
  assert.deepEqual(timedEvents({older:q},settings,c,morning+20*M).map(e=>e.type),['carryEnd']);
 });
+
+test('overnight wording and cycle identity survive switching but change after final stop',()=>{
+ const c={...defaultConfig(),enabled:true,quietStart:'00:00',quietEnd:'00:00',types:{carryWarning:true,carryBegin:true}};
+ const first=timedEvents({older:p},settings,c,ms('21:10'))[0];
+ const video={...p,activeStart:0,videoStartedAt:ts(ms('21:09')),cycleUsedMs:39*M};
+ const switched=timedEvents({older:video},settings,c,ms('21:10'))[0];
+ assert.equal(first.key,switched.key);
+ assert.ok(timedEvents({older:{...p,lastSessionId:'another'}},settings,c,ms('21:10'))[0].key!==first.key);
+ const afterMidnight=Date.parse('2026-12-15T01:00:00+09:00');
+ const late={activeStart:afterMidnight,startedAt:ts(afterMidnight),name:'テスト'};
+ const event=timedEvents({older:late},settings,c,afterMidnight).find(e=>e.type==='carryBegin');
+ assert.ok(event.text.includes('今朝'));assert.ok(!event.text.includes('2分増える'));
+});
+test('separate child keys, disabled warnings, and quiet hours',()=>{
+ const c={...defaultConfig(),enabled:true,types:{carryWarning:true,carryBegin:true}};
+ const events=timedEvents({older:p,younger:p},settings,c,ms('21:10'));
+ assert.equal(events.length,2);assert.ok(events[0].key!==events[1].key);
+ assert.equal(timedEvents({older:p},settings,{...c,carryWarningMinutes:0},ms('21:10')).length,0);
+ const late={activeStart:ms('22:00'),startedAt:ts(ms('22:00'))};
+ const event=timedEvents({older:late},settings,c,ms('22:00')).find(e=>e.type==='carryBegin');
+ assert.equal(liveEvent(event,c,{older:late},settings,ms('22:00')),null);
+});
