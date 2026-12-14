@@ -123,7 +123,7 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
       const key=id+':'+(p.lastSessionId||'first')+':'+info.stop;
       const morning=jstDay(now)===jstDay(info.morning)?'今朝':'明日';
       const m=[0,1,3,5,10].includes(c.carryWarningMinutes)?c.carryWarningMinutes:5;
-      if(m>0&&now<info.boundary)add('carryWarning',key,Math.max(start,info.boundary-m*MIN),name+'、あと'+Math.ceil(info.untilMs/MIN)+'分で、休憩時間が'+morning+'に持ち越されるようになるよ。');
+      if(m>0&&now<info.boundary)add('carryWarning',key,Math.max(start,info.boundary-m*MIN,Number(p.carryResumeObservedAt)||0),name+'、あと'+Math.ceil(info.untilMs/MIN)+'分で、休憩時間が'+morning+'に持ち越されるようになるよ。');
       if(now>=info.boundary){
        const at=Math.max(start,info.boundary,Number(p.carryResumeObservedAt)||0);
        const rate=info.rate===2&&!(Number(p.restUntil)>now+Math.max(0,now-start-pausedMs)+(Number(p.cycleUsedMs)||0)+(p.restException?.state==='active'?(Number(p.restException.debtMs)||0):0))?'1分遊ぶごとに、'+morning+'の休憩時間が2分増えるよ。':'';

@@ -79,3 +79,13 @@ test('freshly observed resume after the crossing is announced, but cold restart 
  assert.equal(observeCarryResume(undefined,next,now).carryResumeObservedAt,0);
  assert.equal(observeCarryResume(paused,next,now+120000).carryResumeObservedAt,0);
 });
+
+test('resume during the warning window announces the warning immediately',()=>{
+ const c={...defaultConfig(),enabled:true,types:{carryWarning:true,carryBegin:true}};
+ const paused={...p,pauseCount:1,pauseStartedAt:ts(ms('21:04'))};
+ const next={...p,pauseCount:1,pauseTotalMs:15*M,pauseStartedAt:null,updatedAt:ts(ms('21:19'))};
+ const now=ms('21:19');
+ const observed=observeCarryResume(paused,next,now);
+ const e=timedEvents({older:observed},settings,c,now).find(e=>e.type==='carryWarning');
+ assert.ok(e);assert.equal(e.at,now);assert.ok(e.text.includes('あと4分'));
+});
