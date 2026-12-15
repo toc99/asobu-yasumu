@@ -1,7 +1,7 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {carryoverForecast,completedCarryover} from './cycle-policy.js';
 import {effectivePausedMillis} from './pause-timing.js';
-import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js';
+import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayOperationalLimit,dailyPlayOperationalExcess,dailyPenaltyPreview} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
 export const MIN=60000, DAY=86400000, JST=32400000;
@@ -144,15 +144,16 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
      if(!combined||originalDue+Number(c.forgottenMinutes)*MIN<quotaDue)add('forgotten',dueSession,originalDue+Number(c.forgottenMinutes)*MIN,name+'、まだ'+word+'の記録が続いているよ。終わっていたらiPadで終了してね。');
     }
     if(combined){
-     const key=id+':quota:'+videoDayIndex(now);
-     const quota=dailyPlayEffectiveLimit(p,now)*MIN;
+     const limitMinutes=dailyPlayOperationalLimit(p,now);
+     const key=id+':quota:'+videoDayIndex(now)+(limitMinutes===dailyPlayEffectiveLimit(p,now)?'' : ':cap:'+limitMinutes);
+     const quota=limitMinutes*MIN;
      for(const m of [10,5,1])if(quota>=m*MIN&&quotaDue-m*MIN>=start)
       add(mode+'Warning',key+':'+m,quotaDue-m*MIN,name+'、今日の利用時間はあと'+m+'分だよ。終わる準備をしよう。');
      add(mode+'Due',key,quotaDue,name+'、今日の利用時間はおしまい。ゲームや動画を終わろう。');
      for(const m of [5,30]){
       const penalty=dailyPenaltyPreview(p,now);
       const message=m===30?'今日の上限を30分過ぎています。おうちの人と利用時間を確認してね。':penalty?'今日の時間を5分過ぎているよ。明日の利用時間が短くなるよ。今終わろう。':'今日の時間を5分過ぎているよ。今終わろう。';
-      if(dailyPlayExcess(p,now)>=m*MIN)add('forgotten',key+':over:'+m,quotaDue+m*MIN,name+'、'+message);
+      if(dailyPlayOperationalExcess(p,now)>=m*MIN)add('forgotten',key+':over:'+m,quotaDue+m*MIN,name+'、'+message);
      }
     }
    }

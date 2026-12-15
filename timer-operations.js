@@ -1,7 +1,7 @@
 // Shared timer transactions. Dependencies are supplied by the authenticated client;
 // do not use Admin SDK or bypass Firestore Rules. Extracted unchanged from v3.37.1.
 export function createTimerOperations(context) {
- const {ids,isParentPage,model,runLocked,syncDailyRewardProfile,refProfile,dbApi,sessionsRef,db,refSettings,dailyVideoLimit,isDailyMode,videoStartedMillis,waitingRemaining,dailyPlayRemaining,dailyVideoRemaining,totalPausedMillis,activeElapsed,DAY,dailyPlayContribution,dailyPlayUsageAfter,dailyVideoUsageAfter,videoDailyPauseReset,uid,appendAudit,dailyPlayEffectiveLimit,MIN,$,toast,hms,warmAudio,readVideoDayBaseline,exceptionOffer,baselineAt,videoDayRemaining,exceptionStartChange,specialSession,specialTotalMs,specialRestUntil,closeExceptionChange,dailyVideoContribution,videoLimitOf,brief,exceptionDebt,exceptionActive,restEnd,playerLabel}=context;
+ const {ids,isParentPage,model,runLocked,syncDailyRewardProfile,refProfile,dbApi,sessionsRef,db,refSettings,dailyVideoLimit,isDailyMode,videoStartedMillis,waitingRemaining,dailyPlayRemaining,dailyVideoRemaining,totalPausedMillis,activeElapsed,DAY,dailyPlayContribution,dailyPlayUsageAfter,dailyVideoUsageAfter,videoDailyPauseReset,uid,appendAudit,dailyPlayOperationalLimit,MIN,$,toast,hms,warmAudio,readVideoDayBaseline,exceptionOffer,baselineAt,videoDayRemaining,exceptionStartChange,specialSession,specialTotalMs,specialRestUntil,closeExceptionChange,dailyVideoContribution,videoLimitOf,brief,exceptionDebt,exceptionActive,restEnd,playerLabel}=context;
 async function dailyPlayAction(id,action,mode){
  if(!ids.includes(id)||!['start','end','switch'].includes(action)||!['game','video'].includes(mode))return;
  if(isParentPage&&action!=='end')return;
@@ -40,7 +40,7 @@ async function dailyPlayAction(id,action,mode){
      createdAt:dbApi.serverTimestamp(),createdBy:uid,edited:false});
    appendAudit(tx,isParentPage?'daily_parent_stop':action==='switch'?'mode_switch':action==='start'?(mode==='game'?'start':'video_start'):(mode==='game'?'end':'video_stop'),
      id,from||'利用なし',action==='end'?'日次上限モード・終了':mode+'を開始',from?sidRef.id:'');
-   return {remaining:Math.max(0,dailyPlayEffectiveLimit(p,now)*MIN-update.dailyPlayUsage.usedMs)};
+   return {remaining:Math.max(0,dailyPlayOperationalLimit(p,now)*MIN-update.dailyPlayUsage.usedMs)};
   });
   if(action==='end'&&$('end-dialog')?.open)$('end-dialog').close();
   toast((action==='end'?'利用を終了しました。':action==='switch'?'切り替えました。':'利用を開始しました。')+'今日の残り '+hms(result.remaining));

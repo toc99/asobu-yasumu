@@ -899,7 +899,14 @@ service cloud.firestore {
       let extra=used-limit*60000;
       return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),videoMin(30,int(math.floor(base / 4))));
     }
-    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyEffectiveLimit(p,videoDay(t))*60000; }
+    function dailyOperationalLimit(p,day) {
+      let parent=dailyEffectiveLimit(p,day);
+      let standing=selfLimitStanding(p,day);
+      let specific=selfLimitAt(p,day);
+      let a=standing is int && standing>=1 && standing<=1440?videoMin(parent,standing):parent;
+      return specific is int && specific>=1 && specific<=1440?videoMin(a,specific):a;
+    }
+    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyOperationalLimit(p,videoDay(t))*60000; }
     function dailyResetPause() { return {'day':-1,'usedMs':0}; }
     function dailyVideoConfigured(h) { return get(/databases/$(database)/documents/households/$(h)/settings/main).data.get('videoLimitMinutes',30); }
     function dailyValidTime(t,now) { return t is int&&t>=now-60000&&t<=now+60000&&videoDay(t)==videoDay(now); }
@@ -978,7 +985,7 @@ service cloud.firestore {
       let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
       return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
         && n.updatedAt==request.time && dailyMode(n)
-        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyEffectiveLimit(p,videoDay(request.time.toMillis()))*60000
+        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyOperationalLimit(p,videoDay(request.time.toMillis()))*60000
           && n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
         ;
@@ -1063,6 +1070,93 @@ service cloud.firestore {
         &&!dailyActive(p)&&p.get('rewardSuspendedUntil',0)<=request.time.toMillis()
         &&n.dailyRewardLastClaimDay==d.dayIndex&&n.updatedAt==request.time
         &&validInventoryNewReward(h,d.childId,d.pokemonNo,rid);
+    }
+
+    // Self-limit configuration is independent of parental quota.
+    function selfLimitFields() { return ['selfLimitMode','selfLimitByDay','selfLimitAuditId','selfLimitSchedule']; }
+    function selfLimitMode(p) { return p.get('selfLimitMode','parent-only'); }
+    function selfLimitSlot(day) { return day % 2 == 0 ? 'even' : 'odd'; }
+    function selfLimitAt(p,day) {
+      let e=p.get('selfLimitByDay',{}).get(selfLimitSlot(day),{});
+      return e.get('day',-1)==day ? e.get('minutes',null) : null;
+    }
+    function selfLimitStanding(p,day) {
+      let s=p.get('selfLimitSchedule',{});
+      return day>=s.get('fromDay',-1)?s.get('minutes',null):s.get('previousMinutes',null);
+    }
+    function validSelfLimitSchedule(h,id,p,n,today) {
+      let s=n.get('selfLimitSchedule',{});
+      let before=selfLimitStanding(p,today+1);
+      let after=s.get('minutes',null);
+      return n.diff(p).affectedKeys().hasOnly(['selfLimitSchedule','selfLimitAuditId','updatedAt'])
+        && dailyMode(p)&&dailyConfigured(p)&&dailyRewardReady(p)&&!dailyActive(p)
+        && p.get('pauseStartedAt',null)==null
+        && s.keys().hasAll(['fromDay','minutes','previousMinutes'])
+        && s.keys().hasOnly(['fromDay','minutes','previousMinutes'])
+        && s.fromDay==today+1 && s.previousMinutes==selfLimitStanding(p,today)
+        && before!=after
+        && validSelfLimitMinutes(h,id,p,today+1,today,before,after)
+        && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'schedule',today+1,before,after));
+    }
+    function selfLimitOwn(h,id) { return isKid(h) && get(memberPath(h)).data.get('childId','')==id; }
+    function selfLimitAuditPath(h,id) { return /databases/$(database)/documents/households/$(h)/selfLimitAudit/$(id); }
+    function selfLimitLog(h,id,action,day,before,after) {
+      return {'childId':id,'actorUid':request.auth.uid,'actorRole':isParent(h)?'parent':'kid',
+        'action':action,'day':day,'before':before,'after':after,'createdAt':request.time};
+    }
+    function validSelfLimitLog(h,p,n,expected) {
+      let logId=n.get('selfLimitAuditId','');
+      return logId is string && logId.matches('^[A-Za-z0-9]{20}$')
+        && logId!=p.get('selfLimitAuditId','') && !exists(selfLimitAuditPath(h,logId))
+        && getAfter(selfLimitAuditPath(h,logId)).data==expected;
+    }
+    function validSelfLimitMode(h,id,p,n) {
+      return isParent(h)
+        && n.diff(p).affectedKeys().hasOnly(['selfLimitMode','selfLimitAuditId','updatedAt'])
+        && selfLimitMode(n) in ['parent-only','tighten-only','bounded']
+        && selfLimitMode(n)!=selfLimitMode(p)
+        && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'mode',-1,selfLimitMode(p),selfLimitMode(n)));
+    }
+    function validSelfLimitMinutes(h,id,p,day,today,before,after) {
+      let cap=day==today?dailyEffectiveLimit(p,today):p.dailyLimitMinutes;
+      return (isParent(h)&&after==null) ||
+        (after is int && after>=1 && after<=cap
+          && (day!=today || after*60000>=dailyStored(p,request.time.toMillis()))
+          && (isParent(h) || (selfLimitOwn(h,id) &&
+             (selfLimitMode(p)=='bounded' || (selfLimitMode(p)=='tighten-only' && (before==null || after<=before))))));
+    }
+    function validSelfLimitDay(h,id,p,n,day,today) {
+      let slot=selfLimitSlot(day);
+      let entries=n.get('selfLimitByDay',{});
+      let e=entries.get(slot,{});
+      let before=selfLimitAt(p,day);
+      let after=e.get('minutes',null);
+      return n.diff(p).affectedKeys().hasOnly(['selfLimitByDay','selfLimitAuditId','updatedAt'])
+        && dailyMode(p)&&dailyConfigured(p)&&dailyRewardReady(p)&&!dailyActive(p)
+        && p.get('pauseStartedAt',null)==null
+        && entries.keys().hasOnly(['even','odd'])
+        && entries.diff(p.get('selfLimitByDay',{})).affectedKeys().hasOnly([slot])
+        && e.keys().hasAll(['day','minutes']) && e.keys().hasOnly(['day','minutes'])
+        && e.day==day && before!=after
+        && validSelfLimitMinutes(h,id,p,day,today,before,after)
+        && (isParent(h)||selfLimitMode(p)!='tighten-only'||selfLimitStanding(p,day)==null
+          || (after is int && after<=selfLimitStanding(p,day)))
+        && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'day',day,before,after));
+    }
+    function validSelfLimitUpdate(h,id) {
+      let p=resource.data;let n=request.resource.data;let today=videoDay(request.time.toMillis());
+      return (isParent(h)||selfLimitOwn(h,id)) && n.updatedAt==request.time
+        && (validSelfLimitMode(h,id,p,n) || validSelfLimitDay(h,id,p,n,today,today)
+          || validSelfLimitDay(h,id,p,n,today+1,today) || validSelfLimitSchedule(h,id,p,n,today));
+    }
+    function validSelfLimitAuditCreate(h,logId) {
+      let d=request.resource.data;
+      let p=get(profilePath(h,d.childId)).data;
+      let n=getAfter(profilePath(h,d.childId)).data;
+      return (isParent(h)||selfLimitOwn(h,d.childId)) && d.childId in ['older','younger']
+        && d.actorUid==request.auth.uid && d.createdAt==request.time
+        && n.get('selfLimitAuditId','')==logId && p.get('selfLimitAuditId','')!=logId
+        && n.updatedAt==request.time;
     }
 
     function dailyTimeWrite() {
@@ -2136,7 +2230,8 @@ service cloud.firestore {
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
         allow update: if isMember(h) && playerId in ['older','younger'] && request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance());
-        allow update: if (isParent(h) ? (
+        allow update: if playerId in ['older','younger'] && request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && validSelfLimitUpdate(h,playerId);
+        allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && (isParent(h) ? (
           dailyRewardParentChange() && (!dailyMode(resource.data)||!dailyTimeWrite()||dailyRewardReady(resource.data)) && (
           dailyMode(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])
             ? validDailyModeFinish(h,playerId) : true)
@@ -2172,7 +2267,7 @@ service cloud.firestore {
           || validV33UndoEnd(h, playerId)
           || validKidManualRestUpdate(h, playerId)
           )))))) && playerId in ['older','younger'];
-        allow update: if validVoiceTimerUpdate(h,playerId);
+        allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && validVoiceTimerUpdate(h,playerId);
         allow delete: if false;
       }
       match /sessions/{sid} {
@@ -2212,6 +2307,11 @@ service cloud.firestore {
         allow list: if request.query.limit != null && request.query.limit <= 501
           && resource.data.end >= videoDayStart(request.time.toMillis()) && isVoiceTimer(h,resource.data.childId);
         allow create: if validVoiceTimerSession(h,sid);
+      }
+      match /selfLimitAudit/{logId} {
+        allow read: if isParent(h);
+        allow create: if validSelfLimitAuditCreate(h,logId);
+        allow update, delete: if false;
       }
       match /auditLogs/{logId} {
         allow read: if isParent(h);
