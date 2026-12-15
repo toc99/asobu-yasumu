@@ -901,6 +901,9 @@ service cloud.firestore {
     }
     function dailyOperationalLimit(p,day) {
       let parent=dailyEffectiveLimit(p,day);
+      return p.keys().hasAny(['selfLimitSchedule','selfLimitByDay']) ? selfLimitedDailyCap(p,day,parent) : parent;
+    }
+    function selfLimitedDailyCap(p,day,parent) {
       let standing=selfLimitStanding(p,day);
       let specific=selfLimitAt(p,day);
       let a=standing is int && standing>=1 && standing<=1440?videoMin(parent,standing):parent;
@@ -1143,11 +1146,105 @@ service cloud.firestore {
           || (after is int && after<=selfLimitStanding(p,day)))
         && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'day',day,before,after));
     }
+    // Route by operation and role before invoking expensive validators.
+    function validMemberProfileWrite(h,playerId,role,changed) {
+      return (changed.hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance()))
+        || (role=='parent' ? (
+          dailyRewardParentChange() && (!dailyMode(resource.data)||!dailyTimeWrite()||dailyRewardReady(resource.data)) && (
+          dailyMode(resource.data) && changed.hasAny(['lastSessionId','lastSwitchSessionId'])
+            ? validDailyModeFinish(h,playerId) : true)
+          ) : (role=='kid' && (
+          changed.hasAny(['dailyRewardLastClaimDay']) ? validDailyRewardProfileClaim(h,playerId) : (
+          changed.hasAny(['rewardLastSessionId','rewardLastDayIndex']) ? validKidRewardProfileUpdate(h,playerId) : (
+          (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
+          // Check morning rest resume before the general update validators to keep
+          // this narrow operation within Firestore's expression evaluation budget.
+          (changed.hasAny(['nightResumeAt','nightResumeWindowEnd'])
+              && validKidNightResume(h, playerId))
+          // Route multi-step session transitions before other general validators.
+          || (changed.hasAny(['lastSessionId'])
+                && changed.hasAny(['cycleUsedMs','restException'])
+                && validKidSpecialEnd(h,playerId))
+          || (changed.hasAny(['lastSwitchSessionId'])
+                && validKidCycleSwitch(h,playerId))
+          || (changed.hasAny(['restException'])
+                && validKidExceptionStart(h,playerId))
+          || (changed.hasAny(['videoStartedAt','videoDurationMinutes'])
+              && (resource.data.get('pauseCount',0)>0
+                  ? validKidPausedVideoEnd(h,playerId)
+                  : validKidVideoUpdate(h, playerId)))
+          || validKidFavoriteTeamUpdate()
+          || validKidPauseStart()
+          || validKidPauseResume(h)
+          || validKidPausedGameEnd(h,playerId)
+          || validKidPlayerUpdate(h, playerId)
+          || validV33PlayerUpdate(h, playerId)
+          || validKidRetroStart(h, playerId)
+          || validKidRetroCorrection(h, playerId)
+          || validV33UndoStart()
+          || validV33UndoEnd(h, playerId)
+          || validKidManualRestUpdate(h, playerId)
+          ))))));
+    }
+    function validProfileWrite(h,id) {
+      let changed=request.resource.data.diff(resource.data).affectedKeys();
+      let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
+      return id in ['older','younger'] &&
+        (changed.hasAny(selfLimitFields()) ? validSelfLimitUpdate(h,id)
+          : role in ['parent','kid'] ? validMemberProfileWrite(h,id,role,changed)
+          : validVoiceTimerUpdate(h,id));
+    }
+    function validSelfLimitDayChange(h,id,p,n,today) {
+      let slot=selfLimitSlot(today);
+      let entries=n.get('selfLimitByDay',{});
+      return entries.diff(p.get('selfLimitByDay',{})).affectedKeys().hasAny([slot])
+        ? validSelfLimitDay(h,id,p,n,today,today)
+        : validSelfLimitDay(h,id,p,n,today+1,today);
+    }
+    function validMemberCycleSession(h,sid) {
+      return !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
+          (request.resource.data.keys().hasAll(['transition','childId'])
+              && validKidCycleSwitchSession(h,sid))
+          || (request.resource.data.keys().hasAll(['cycleFinal','childId'])
+              && validKidSpecialSession(h,sid))
+          || (request.resource.data.keys().hasAll(['pauseMs','activityType','childId'])
+              && validKidPausedVideoSessionCreate(h,sid))
+          || (request.resource.data.keys().hasAll(['pauseMs','undoPrevious','childId'])
+              && validKidPausedGameSessionCreate(h,sid))
+          || (request.resource.data.keys().hasAll(['activityType','childId'])
+              && validKidVideoSessionCreate(h,sid))
+          || (request.resource.data.keys().hasAll(['undoPrevious','childId'])
+              && validV33SessionCreate(h,sid))
+          || (isKid(h)
+              && request.resource.data.keys().hasAll(['childId','start','end','duration','deviceId','createdAt','createdBy','edited'])
+              && request.resource.data.keys().hasOnly(['childId','start','end','duration','deviceId','createdAt','createdBy','edited'])
+              && request.resource.data.childId in ['older','younger']
+              && request.resource.data.start is int
+              && request.resource.data.end is int && request.resource.data.end > request.resource.data.start
+              && request.resource.data.duration == request.resource.data.end - request.resource.data.start
+              && request.resource.data.duration <= 604800000
+              && request.resource.data.deviceId in ['sw1','sw2']
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.createdBy == request.auth.uid
+              && request.resource.data.edited == false
+              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.lastSessionId == sid
+              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.activeStart == 0));
+    }
+    function validSessionCreate(h,sid) {
+      let d=request.resource.data;
+      let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
+      return role in ['parent','kid']
+        ? (d.get('dailyMode',false)==true ? validDailyModeSession(h,sid)
+          : role=='parent' ? validParentForgottenSessionCreate(h,sid) : validMemberCycleSession(h,sid))
+        : validVoiceTimerSession(h,sid);
+    }
     function validSelfLimitUpdate(h,id) {
       let p=resource.data;let n=request.resource.data;let today=videoDay(request.time.toMillis());
+      let changed=n.diff(p).affectedKeys();
       return (isParent(h)||selfLimitOwn(h,id)) && n.updatedAt==request.time
-        && (validSelfLimitMode(h,id,p,n) || validSelfLimitDay(h,id,p,n,today,today)
-          || validSelfLimitDay(h,id,p,n,today+1,today) || validSelfLimitSchedule(h,id,p,n,today));
+        && (changed.hasAny(['selfLimitMode']) ? validSelfLimitMode(h,id,p,n)
+          : changed.hasAny(['selfLimitSchedule']) ? validSelfLimitSchedule(h,id,p,n,today)
+          : changed.hasAny(['selfLimitByDay']) ? validSelfLimitDayChange(h,id,p,n,today) : false);
     }
     function validSelfLimitAuditCreate(h,logId) {
       let d=request.resource.data;
@@ -2229,84 +2326,17 @@ service cloud.firestore {
         allow read: if isMember(h);
         allow get: if playerId in ['older','younger'] && isSpeaker(h);
         allow create: if isParent(h) && playerId in ['older','younger'];
-        allow update: if isMember(h) && playerId in ['older','younger'] && request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance());
-        allow update: if playerId in ['older','younger'] && request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && validSelfLimitUpdate(h,playerId);
-        allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && (isParent(h) ? (
-          dailyRewardParentChange() && (!dailyMode(resource.data)||!dailyTimeWrite()||dailyRewardReady(resource.data)) && (
-          dailyMode(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId','lastSwitchSessionId'])
-            ? validDailyModeFinish(h,playerId) : true)
-          ) : (isKid(h) && (
-          request.resource.data.diff(resource.data).affectedKeys().hasAny(['dailyRewardLastClaimDay']) ? validDailyRewardProfileClaim(h,playerId) : (
-          request.resource.data.diff(resource.data).affectedKeys().hasAny(['rewardLastSessionId','rewardLastDayIndex']) ? validKidRewardProfileUpdate(h,playerId) : (
-          (dailyMode(resource.data) && dailyTimeWrite()) ? validDailyModeWrite(h,playerId) : (
-          // Check morning rest resume before the general update validators to keep
-          // this narrow operation within Firestore's expression evaluation budget.
-          (request.resource.data.diff(resource.data).affectedKeys().hasAny(['nightResumeAt','nightResumeWindowEnd'])
-              && validKidNightResume(h, playerId))
-          // Route multi-step session transitions before other general validators.
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSessionId'])
-                && request.resource.data.diff(resource.data).affectedKeys().hasAny(['cycleUsedMs','restException'])
-                && validKidSpecialEnd(h,playerId))
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSwitchSessionId'])
-                && validKidCycleSwitch(h,playerId))
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['restException'])
-                && validKidExceptionStart(h,playerId))
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['videoStartedAt','videoDurationMinutes'])
-              && (resource.data.get('pauseCount',0)>0
-                  ? validKidPausedVideoEnd(h,playerId)
-                  : validKidVideoUpdate(h, playerId)))
-          || validKidFavoriteTeamUpdate()
-          || validKidPauseStart()
-          || validKidPauseResume(h)
-          || validKidPausedGameEnd(h,playerId)
-          || validKidPlayerUpdate(h, playerId)
-          || validV33PlayerUpdate(h, playerId)
-          || validKidRetroStart(h, playerId)
-          || validKidRetroCorrection(h, playerId)
-          || validV33UndoStart()
-          || validV33UndoEnd(h, playerId)
-          || validKidManualRestUpdate(h, playerId)
-          )))))) && playerId in ['older','younger'];
-        allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(selfLimitFields()) && validVoiceTimerUpdate(h,playerId);
+        allow update: if validProfileWrite(h,playerId);
         allow delete: if false;
       }
       match /sessions/{sid} {
         allow read: if isMember(h);
-        allow create: if request.resource.data.get('dailyMode',false)==true && isMember(h) && validDailyModeSession(h,sid);
-        allow create: if request.resource.data.get('dailyMode',false)!=true && isKid(h) && !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
-          (isKid(h) && request.resource.data.keys().hasAll(['transition','childId'])
-              && validKidCycleSwitchSession(h,sid))
-          || (isKid(h) && request.resource.data.keys().hasAll(['cycleFinal','childId'])
-              && validKidSpecialSession(h,sid))
-          || (isKid(h) && request.resource.data.keys().hasAll(['pauseMs','activityType','childId'])
-              && validKidPausedVideoSessionCreate(h,sid))
-          || (isKid(h) && request.resource.data.keys().hasAll(['pauseMs','undoPrevious','childId'])
-              && validKidPausedGameSessionCreate(h,sid))
-          || (isKid(h) && request.resource.data.keys().hasAll(['activityType','childId'])
-              && validKidVideoSessionCreate(h,sid))
-          || (isKid(h) && request.resource.data.keys().hasAll(['undoPrevious','childId'])
-              && validV33SessionCreate(h,sid))
-          || (isKid(h)
-              && request.resource.data.keys().hasAll(['childId','start','end','duration','deviceId','createdAt','createdBy','edited'])
-              && request.resource.data.keys().hasOnly(['childId','start','end','duration','deviceId','createdAt','createdBy','edited'])
-              && request.resource.data.childId in ['older','younger']
-              && request.resource.data.start is int
-              && request.resource.data.end is int && request.resource.data.end > request.resource.data.start
-              && request.resource.data.duration == request.resource.data.end - request.resource.data.start
-              && request.resource.data.duration <= 604800000
-              && request.resource.data.deviceId in ['sw1','sw2']
-              && request.resource.data.createdAt == request.time
-              && request.resource.data.createdBy == request.auth.uid
-              && request.resource.data.edited == false
-              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.lastSessionId == sid
-              && getAfter(/databases/$(database)/documents/households/$(h)/profiles/$(request.resource.data.childId)).data.activeStart == 0));
+        allow create: if validSessionCreate(h,sid);
         allow update: if isParent(h);
         allow delete: if isKid(h) && resource.data.get('dailyMode',false)!=true && !dailyMode(get(profilePath(h,resource.data.childId)).data) && validV33SessionDelete(h);
-        allow create: if request.resource.data.get('dailyMode',false)!=true && isParent(h) && validParentForgottenSessionCreate(h,sid);
         // Voice needs only the current JST day's completed history for video baseline migration.
         allow list: if request.query.limit != null && request.query.limit <= 501
           && resource.data.end >= videoDayStart(request.time.toMillis()) && isVoiceTimer(h,resource.data.childId);
-        allow create: if validVoiceTimerSession(h,sid);
       }
       match /selfLimitAudit/{logId} {
         allow read: if isParent(h);
