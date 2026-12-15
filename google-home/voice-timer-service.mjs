@@ -11,6 +11,7 @@ import {createTimerOperations} from '../timer-operations.js';
 import {createTimerPolicy} from '../timer-policy.js';
 import * as daily from '../video-cycle-policy.js';
 import {createVoiceTimerReceiver,voiceTimerConfig} from './voice-timer-input.mjs';
+import {timerQueryAnswer,queryNeedsVideoBaseline} from './voice-timer-query.mjs';
 
 const live=process.argv.includes('--live'),here=path.dirname(fileURLToPath(import.meta.url));
 const tokenPath=process.env.GH_VOICE_TIMER_TOKEN_FILE;
@@ -55,13 +56,42 @@ async function speak(target,volume,text){
   });
  }catch{return 'skipped';}
 }
+async function runQuery(command,cfg,selected){
+ let answer;
+ try{
+  const id=command.child;
+  const [profile,settings]=await Promise.all([fresh(ref('profiles',id)),fresh(ref('settings','main'))]);
+  let now=Date.now(),baseline=null;
+  if(queryNeedsVideoBaseline(command,profile,now)){
+   const day=daily.videoDayIndex(now);
+   const q=dbApi.query(col('sessions'),dbApi.where('childId','==',id),dbApi.where('end','>=',daily.videoDayStart(now)),dbApi.orderBy('end','desc'),dbApi.limit(501));
+   const snap=await dbApi.getDocsFromServer(q);
+   if(snap.size>500||snap.metadata.fromCache||snap.metadata.hasPendingWrites)throw Error('history unavailable');
+   // Refuse inconsistent reads if an iPad changed the profile during the history lookup.
+   const checked=await fresh(ref('profiles',id));
+   now=Date.now();
+   if(day!==daily.videoDayIndex(now)||JSON.stringify(profile)!==JSON.stringify(checked))throw Error('state changed');
+   baseline=daily.historicalVideoUsage(snap.docs.map(d=>d.data()),id,now);
+  }
+  answer=timerQueryAnswer(command,profile,settings,cfg,now,baseline);
+ }catch{answer={result:'unavailable',text:'現在の利用時間を確認できません。少ししてからもう一度聞いてください。'};}
+ // Recheck opt-in before disclosing state through the shared audio bridge.
+ const latest=await fresh(ref('googleHome','config'));
+ const enabled=voiceTimerConfig(await fresh(ref('googleHome','timerInput')));
+ if(auth.currentUser?.uid!==uid||latest.bridgeUid!==uid||latest.enabled!==true||!enabled.enabled||!enabled.children[command.child].enabled||enabled.children[command.child].speaker!==selected.speaker)return {status:403,body:{result:'disabled'}};
+ const volume=Number.isInteger(latest.volume)&&latest.volume>=5&&latest.volume<=80?latest.volume:30;
+ void speak(selected.speaker,volume,answer.text).then(value=>console.log('Voice query feedback: '+value));
+ return {status:answer.result==='unavailable'?503:200,body:{result:answer.result,feedback:'requested'}};
+}
 async function runCommand(command){
  if(auth.currentUser?.uid!==uid)throw Error('authentication changed');
  const cfg=await fresh(ref('googleHome','config'));
  if(cfg.bridgeUid!==uid||cfg.enabled!==true)return {status:403,body:{result:'disabled'}};
  const voice=voiceTimerConfig(await fresh(ref('googleHome','timerInput')));
  const selected=voice.children[command.child];
- if(!voice.enabled||!selected.enabled||!selected.device||!selected.speaker)return {status:403,body:{result:'disabled'}};
+ const query=command.action==='remaining'||command.action==='elapsed';
+ if(!voice.enabled||!selected.enabled||!selected.speaker||(!query&&!selected.device))return {status:403,body:{result:'disabled'}};
+ if(query)return runQuery(command,cfg,selected);
  const id=command.child;
  const [profile,settings]=await Promise.all([fresh(ref('profiles',id)),fresh(ref('settings','main'))]);
  const model={profiles:{[id]:profile},settings,sessions:[]};

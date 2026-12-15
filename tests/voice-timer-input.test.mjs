@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createVoiceTimerReceiver,voiceTimerCommands,parseVoiceTimerCommand,voiceTimerConfig} from '../google-home/voice-timer-input.mjs';
 
-test('eight fixed commands and fail-closed settings',()=>{
- assert.equal(voiceTimerCommands.length,8);
+test('twenty fixed commands and fail-closed settings',()=>{
+ assert.equal(voiceTimerCommands.length,20);
+ assert.deepEqual(parseVoiceTimerCommand('older-game-remaining'),{child:'older',mode:'game',action:'remaining'});
+ assert.deepEqual(parseVoiceTimerCommand('younger-active-elapsed'),{child:'younger',mode:'active',action:'elapsed'});
+ assert.equal(parseVoiceTimerCommand('older-active-start'),null);
  assert.deepEqual(parseVoiceTimerCommand('older-game-start'),{child:'older',mode:'game',action:'start'});
  assert.equal(parseVoiceTimerCommand('older-game-toggle'),null);
  assert.equal(parseVoiceTimerCommand('parent-game-start'),null);

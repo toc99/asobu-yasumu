@@ -6,6 +6,10 @@ for(const child of ['older','younger']) for(const mode of ['game','video']) for(
  const key=child+'-'+mode+'-'+action;
  commands.set(key,Object.freeze({child,mode,action}));
 }
+for(const child of ['older','younger']) for(const mode of ['game','video','active']) for(const action of ['remaining','elapsed']){
+ const key=child+'-'+mode+'-'+action;
+ commands.set(key,Object.freeze({child,mode,action}));
+}
 export const voiceTimerCommands=Object.freeze([...commands.keys()]);
 export function parseVoiceTimerCommand(key){return commands.get(key)||null;}
 export function voiceTimerConfig(value){
