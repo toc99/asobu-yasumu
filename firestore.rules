@@ -899,7 +899,14 @@ service cloud.firestore {
       let extra=used-limit*60000;
       return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),videoMin(30,int(math.floor(base / 4))));
     }
-    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyEffectiveLimit(p,videoDay(t))*60000; }
+    function dailyOperationalLimit(p,day) {
+      let parent=dailyEffectiveLimit(p,day);
+      let standing=selfLimitStanding(p,day);
+      let specific=selfLimitAt(p,day);
+      let a=standing is int && standing>=1 && standing<=1440?videoMin(parent,standing):parent;
+      return specific is int && specific>=1 && specific<=1440?videoMin(a,specific):a;
+    }
+    function dailyAvailable(p,t) { return dailyConfigured(p)&&dailyStored(p,t)+(dailyActive(p)?dailyRunning(p,t):0)<dailyOperationalLimit(p,videoDay(t))*60000; }
     function dailyResetPause() { return {'day':-1,'usedMs':0}; }
     function dailyVideoConfigured(h) { return get(/databases/$(database)/documents/households/$(h)/settings/main).data.get('videoLimitMinutes',30); }
     function dailyValidTime(t,now) { return t is int&&t>=now-60000&&t<=now+60000&&videoDay(t)==videoDay(now); }
@@ -978,7 +985,7 @@ service cloud.firestore {
       let d=request.resource.data;let p=get(profilePath(h,d.childId)).data;let n=getAfter(profilePath(h,d.childId)).data;
       return d.childId in ['older','younger'] && dailySegmentShape(p,d,d.childId,request.time.toMillis())
         && n.updatedAt==request.time && dailyMode(n)
-        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyEffectiveLimit(p,videoDay(request.time.toMillis()))*60000
+        && (d.transition ? (dailyConfigured(p) && n.dailyPlayUsage.usedMs<dailyOperationalLimit(p,videoDay(request.time.toMillis()))*60000
           && n.lastSwitchSessionId==sid && sid!=p.get('lastSwitchSessionId',''))
           : (n.lastSessionId==sid && sid!=p.get('lastSessionId','')))
         ;

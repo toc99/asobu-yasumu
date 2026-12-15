@@ -101,6 +101,29 @@ function projectedRewardProfile(p,now){
 }
 export function dailyPenaltyMinutes(p,now){return isDailyMode(p)?penaltyForDay(projectedRewardProfile(p,now),videoDayIndex(now)):0;}
 export function dailyPlayEffectiveLimit(p,now){return dailyPlayLimit(p)-dailyPenaltyMinutes(p,now);}
+export const selfLimitSlot=day=>day%2===0?'even':'odd';
+export function selfLimitAt(p,day){
+ const e=p?.selfLimitByDay?.[selfLimitSlot(day)];
+ return e?.day===day&&Number.isInteger(e.minutes)&&e.minutes>=1&&e.minutes<=1440?e.minutes:null;
+}
+export function selfLimitStanding(p,day){
+ const s=p?.selfLimitSchedule;
+ if(!s||!Number.isInteger(s.fromDay))return null;
+ const n=day>=s.fromDay?s.minutes:s.previousMinutes;
+ return Number.isInteger(n)&&n>=1&&n<=1440?n:null;
+}
+export function selfLimitForDay(p,day){
+ const standing=selfLimitStanding(p,day),specific=selfLimitAt(p,day);
+ return standing===null?specific:specific===null?standing:Math.min(standing,specific);
+}
+// The parent's effective limit is still the reward/penalty baseline.
+export function dailyPlayOperationalLimit(p,now){
+ const parent=dailyPlayEffectiveLimit(p,now),self=selfLimitForDay(p,videoDayIndex(now));
+ return self===null?parent:Math.min(parent,self);
+}
+export function dailyPlayOperationalExcess(p,now){
+ return isDailyMode(p)?Math.max(0,dailyPlayUsed(p,now)-dailyPlayOperationalLimit(p,now)*MINUTE):0;
+}
 export function dailyPlayUsed(p,now){return dailyPlayRecorded(p,now)+dailyPlayActive(p,now);}
 export function dailyPlayExcess(p,now){return isDailyMode(p)?Math.max(0,dailyPlayUsed(p,now)-dailyPlayEffectiveLimit(p,now)*MINUTE):0;}
 export function dailyPenaltyPreview(p,now){
@@ -117,11 +140,11 @@ export const dailyPlayContribution=(p,start,end,duration)=>dailyVideoContributio
 export const dailyPlayActive=(p,now)=>dailyVideoActive(playAsVideo(p),now);
 export const dailyPlayUsageAfter=(p,now,charge=0)=>dailyVideoUsageAfter(playAsVideo(p),now,charge);
 export function dailyPlayRemaining(p,now){
- return isDailyMode(p)?Math.max(0,dailyPlayEffectiveLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now)):Infinity;
+ return isDailyMode(p)?Math.max(0,dailyPlayOperationalLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now)):Infinity;
 }
 export function dailyPlayDeadline(p,now){
  if(!isDailyMode(p)||!(Number(p?.activeStart)>0||stamp(p?.videoStartedAt)>0))return 0;
- return now+dailyPlayEffectiveLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now);
+ return now+dailyPlayOperationalLimit(p,now)*MINUTE-dailyPlayRecorded(p,now)-dailyPlayActive(p,now);
 }
 export function dailyHistoryContribution(row,now){
  const begin=videoDayStart(now),start=Number(row?.start),end=Number(row?.end);

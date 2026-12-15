@@ -1,17 +1,6 @@
-import {checkSelfLimitChange,SELF_LIMIT_MODES,plannedSelfLimit} from './self-limit-policy.js';
-import {videoDayIndex,dailyPlayEffectiveLimit,dailyPlayLimit,dailyPlayRecorded} from './video-cycle-policy.js';
-export const selfLimitSlot=day=>day%2===0?'even':'odd';
-export function selfLimitAt(p,day){
- const e=p?.selfLimitByDay?.[selfLimitSlot(day)];
- return e?.day===day&&Number.isInteger(e.minutes)&&e.minutes>=1&&e.minutes<=1440?e.minutes:null;
-}
-export function selfLimitStanding(p,day){
- const s=p?.selfLimitSchedule;
- if(!s||!Number.isInteger(s.fromDay))return null;
- const n=day>=s.fromDay?s.minutes:s.previousMinutes;
- return Number.isInteger(n)&&n>=1&&n<=1440?n:null;
-}
-export const selfLimitForDay=(p,day)=>plannedSelfLimit(selfLimitStanding(p,day),selfLimitAt(p,day));
+import {checkSelfLimitChange,SELF_LIMIT_MODES} from './self-limit-policy.js';
+import {videoDayIndex,dailyPlayEffectiveLimit,dailyPlayLimit,dailyPlayRecorded,selfLimitSlot,selfLimitAt,selfLimitStanding} from './video-cycle-policy.js';
+export {selfLimitSlot,selfLimitAt,selfLimitStanding,selfLimitForDay} from './video-cycle-policy.js';
 // SDK-injected transaction. Firestore independently verifies identity, date, cap and audit.
 export async function saveSelfLimit({db,api,householdId,uid,childId,action,day=-1,value,now=Date.now}){
  if(!['older','younger'].includes(childId)||!uid||!['mode','day','schedule'].includes(action))throw Error('invalid request');
