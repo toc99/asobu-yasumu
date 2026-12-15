@@ -19,7 +19,7 @@ if(!tokenPath)throw Error('GH_VOICE_TIMER_TOKEN_FILE is required');
 const tokenStat=lstatSync(tokenPath);
 if(!tokenStat.isFile()||tokenStat.size>256||(tokenStat.mode&0o077)!==0||tokenStat.uid!==process.getuid())throw Error('unsafe token file');
 const token=readFileSync(tokenPath,'utf8').trim();
-const port=Number(process.env.GH_VOICE_TIMER_PORT||18790);
+const port=Number(process.env.GH_VOICE_TIMER_PORT||18792);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('invalid voice timer port');
 const socketPath=process.env.GH_VOICE_TIMER_SOCKET||path.join(here,'.local','family-os.sock');
 const ids=['older','younger'],MIN=60000,DAY=86400000;

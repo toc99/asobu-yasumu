@@ -33,3 +33,22 @@ test('loopback POST checks credentials and rejects malformed or repeated command
  assert.equal((await post('older-game-end')).status,200);
  assert.equal(calls.length,3);
 });
+
+test('all twelve query endpoints and strict request validation',async t=>{
+ const token='b'.repeat(64),auth='Basic '+Buffer.from('family-os:'+token).toString('base64');
+ const calls=[];let now=1000;
+ const server=createVoiceTimerReceiver({token,clock:()=>now,handle:async c=>{calls.push(c);return {status:200,body:{result:'ok'}};}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port+'/voice-timer/';
+ const post=(key,body='{}')=>fetch(base+key,{method:'POST',headers:{authorization:auth,'content-type':'application/json'},body});
+ assert.equal((await fetch(base+'older-game-remaining',{headers:{authorization:auth}})).status,405);
+ assert.equal((await post('older-active-start')).status,404);
+ assert.equal((await post('older-game-remaining','[]')).status,400);
+ for(const child of ['older','younger'])for(const mode of ['game','video','active'])for(const action of ['remaining','elapsed']){
+  assert.equal((await post(child+'-'+mode+'-'+action)).status,200);
+  assert.deepEqual(calls.at(-1),{child,mode,action});
+  assert.equal((await post(child+'-'+mode+'-'+action)).status,429);
+  now+=4000;
+ }
+ assert.equal(calls.length,12);
+});

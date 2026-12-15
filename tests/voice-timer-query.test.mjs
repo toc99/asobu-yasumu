@@ -45,3 +45,16 @@ test('seconds, no active timer, invalid double start',()=>{
  assert.equal(answer('active','elapsed',{...p,activeStart:0}).result,'not_running');
  assert.throws(()=>answer('active','elapsed',{...p,videoStartedAt:ts(now-M)}),/invalid active state/);
 });
+
+test('next-day penalty changes daily shared allowance',()=>{
+ const d={...p,activeStart:now-10*M,playMode:'daily',dailyLimitMinutes:60,dailyPlayUsage:{day,usedMs:20*M},dailyRewardCursor:day,dailyRewardHistory:{[String(day-1)]:{nextPenaltyMinutes:15}}};
+ assert.match(answer('game','remaining',d).text,/残り15分/);
+ assert.match(answer('game','remaining',{...d,dailyPenaltyWaivedDay:day}).text,/残り30分/);
+});
+test('cross-midnight video counts today only and freezes when paused',()=>{
+ const midnight=day*86400000-32400000;
+ const clock=midnight+10*M;
+ const v={name:'テスト',activeStart:0,videoStartedAt:ts(midnight-20*M),dailyVideoUsage:{day,usedMs:0},pauseCount:1,pauseStartedAt:ts(midnight+5*M),pauseTotalMs:0};
+ assert.match(timerQueryAnswer(cmd('video','remaining'),v,settings,cfg,clock).text,/残り25分/);
+ assert.match(timerQueryAnswer(cmd('video','elapsed'),v,settings,cfg,clock).text,/25分利用/);
+});
