@@ -4,8 +4,8 @@
 param([Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedCommit)
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
-    param([string]$Exe, [string[]]$Args)
-    & $Exe @Args
+    param([string]$Exe, [string[]]$CommandArgs)
+    & $Exe @CommandArgs
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)" }
 }
 $root = (& git rev-parse --show-toplevel)
@@ -20,7 +20,8 @@ if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Clean dedicated checkout required' 
 if ((Split-Path -Leaf $root) -notlike 'asobu-v340-verify-*') { throw 'Use a dedicated asobu-v340-verify-* directory' }
 $node = (& node --version).Trim()
 if ($LASTEXITCODE -ne 0 -or $node -notmatch '^v24\.(\d+)\.\d+$' -or [int]$Matches[1] -lt 12) { throw "Node 24.12+ (24.x) required: $node" }
-$java = & java -version 2>&1 | ForEach-Object { "$_" }
+# cmd redirects Java's version output before Windows PowerShell handles stderr.
+$java = & cmd.exe /d /c 'java -version 2>&1'
 if ($LASTEXITCODE -ne 0 -or ($java -join ' ') -notmatch '(?:openjdk|java) version "21(?:[."]|$)') { throw 'Java 21 required' }
 # Do not silently attach to an existing emulator, including a different project.
 foreach ($port in @(8080,4400,4500,9150)) {
@@ -33,13 +34,13 @@ Write-Host '===== ISOLATED VALIDATION ====='
 Write-Host "COMMIT: $head"
 Write-Host "NODE: $node"
 Write-Host ($java -join ' ')
-Invoke-Checked 'npm.cmd' @('ci','--no-audit','--no-fund')
+Invoke-Checked -Exe 'npm.cmd' -CommandArgs @('ci','--no-audit','--no-fund')
 Write-Host '===== NODE TESTS ====='
-Invoke-Checked 'npm.cmd' @('test')
+Invoke-Checked -Exe 'npm.cmd' -CommandArgs @('test')
 Write-Host '===== DEMO FIRESTORE RULES ====='
-Invoke-Checked 'npm.cmd' @('run','test:rules')
+Invoke-Checked -Exe 'npm.cmd' -CommandArgs @('run','test:rules')
 Write-Host '===== STATIC PAGES PACKAGE ====='
-Invoke-Checked 'node' @('scripts/package-pages.mjs',(Join-Path $root '.verify-pages'))
+Invoke-Checked -Exe 'node' -CommandArgs @('scripts/package-pages.mjs',(Join-Path $root '.verify-pages'))
 Write-Host '===== ISOLATED VALIDATION PASSED ====='
 Write-Host "COMMIT: $head"
 Write-Host 'No deployment performed. Linux playback/TTS, CI and real device checks are still required.'
