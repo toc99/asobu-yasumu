@@ -22,3 +22,6 @@
 ## 追加検証
 - 直接 Web / speaker の書込で自主制限を迂回できないこと、制限超過中でも終了可能なこと、音声照会と動画単独上限の整合を回帰テストに追加。
 - 本文書はゲートであり、実際のテスト結果や公開承認を表明するものではない。
+
+## Windows 検証補助
+専用クローンのディレクトリ名を asobu-v340-verify-* とし、検証対象 SHA に detached checkout した上で scripts/verify-self-limit-local.ps1 -ExpectedCommit <SHA> を実行する。スクリプトはコミット・Node/Java・待受ポート・環境変数・作業ツリーを確認し、npm ci、npm test、demo Firestore Rules、Pages ローカル梱包を順に実行する。既存の環境を停止したり変更したりしない。ポート競合・エラー時は中断する。正式検証は実行結果の確認が必要。

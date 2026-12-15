@@ -87,10 +87,19 @@ else{
   await assert.rejects((await ops(h)).startPlay('older','sw2'),/使い切り/);
   await assert.rejects((await ops(h)).startVideo('older'),/使い切り/);
   const p=ref(db,h,'profiles','older');
-  const start={activeStart:Date.now(),deviceId:'sw1',startedAt:serverTimestamp(),updatedAt:serverTimestamp()};
+  // Use a fully valid old-client start shape, not an incomplete write that
+  // would be rejected even without the new quota rule.
+  const directStart=()=>({activeStart:Date.now(),deviceId:'sw1',startedAt:serverTimestamp(),endedAt:null,
+   videoStartedAt:null,videoDurationMinutes:0,pauseStartedAt:null,pauseCount:0,pauseTotalMs:0,
+   dailyPlayUsage:{day,usedMs:45*MIN},dailyPlayPause:daily.videoDailyPauseReset(),
+   dailyVideoUsage:{day,usedMs:0},videoDailyPause:daily.videoDailyPauseReset(),updatedAt:serverTimestamp()});
+  const start=directStart();
   await assertFails(updateDoc(p,start));
   await assertFails(updateDoc(p,{...start,selfLimitByDay:{}}));
   await assertFails(updateDoc(p,{selfLimitMode:'bounded',updatedAt:serverTimestamp()}));
+  const control='v340-voice-self-direct-control';
+  await seed(control,{...base,selfLimitByDay:{}});
+  await assertSucceeds(updateDoc(ref(db,control,'profiles','older'),directStart()));
   const allowed='v340-voice-self-allowed';
   await seed(allowed,{...base,dailyPlayUsage:{day,usedMs:10*MIN}});
   await assertSucceeds((await ops(allowed)).startPlay('older','sw2'));

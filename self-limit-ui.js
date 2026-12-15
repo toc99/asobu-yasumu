@@ -1,4 +1,4 @@
-import {selfLimitAt,selfLimitStanding,selfLimitForDay,saveSelfLimit} from './self-limit-store.js';
+import {selfLimitAt,selfLimitStanding,selfLimitForDay} from './self-limit-store.js';
 import {videoDayIndex,dailyPlayEffectiveLimit,dailyPlayLimit,dailyPlayRecorded} from './video-cycle-policy.js';
 const modes=[['parent-only','保護者のみ'],['tighten-only','自主制限のみ'],['bounded','範囲内で自由設定']];
 const modeName=p=>modes.find(([key])=>key===p?.selfLimitMode)?.[1]??modes[0][1];
@@ -48,18 +48,20 @@ export function openSelfLimitDialog({profile:p,id,now,parent,modeOnly,save,notif
  const clear=document.createElement('button');clear.type='button';clear.className='btn outline';clear.textContent='解除';
  if(parent&&!modeOnly)buttons.append(clear);
  form.append(buttons);dlg.append(form);document.body.append(dlg);
+ let saving=false;
  const commit=async value=>{
+  if(saving)return;
   if(videoDayIndex(Date.now())!==today){notify('日付が変わりました。設定を開き直してください。');dlg.close();return;}
   const day=modeOnly?-1:scope.value==='today'?today:today+1,action=modeOnly?'mode':scope.value==='schedule'?'schedule':'day';
   if(!confirm(value===null?'この自主設定を解除しますか？':modeOnly?'権限を変更しますか？':value+'分に設定しますか？'))return;
-  submit.disabled=true;clear.disabled=true;
+  saving=true;submit.disabled=true;clear.disabled=true;scope.disabled=true;field.disabled=true;cancel.disabled=true;
   try{await save({childId:id,action,day,value});dlg.close();notify('設定を保存しました');}
   catch(e){notify(String(e?.message||e));}
-  finally{submit.disabled=false;clear.disabled=false;}
+  finally{saving=false;scope.disabled=false;field.disabled=false;cancel.disabled=false;clear.disabled=false;submit.disabled=!modeOnly&&Number(field.min)>Number(field.max);}
  };
  form.addEventListener('submit',e=>{e.preventDefault();if(form.reportValidity())void commit(modeOnly?scope.value:Number(field.value));});
  clear.onclick=()=>void commit(null);
- scope.onchange=refresh;dlg.addEventListener('close',()=>dlg.remove(),{once:true});
+ scope.onchange=refresh;dlg.addEventListener('cancel',e=>{if(saving)e.preventDefault();});dlg.addEventListener('close',()=>dlg.remove(),{once:true});
  if(modeOnly)scope.value=p.selfLimitMode??'parent-only';
  refresh();dlg.showModal();
 }
