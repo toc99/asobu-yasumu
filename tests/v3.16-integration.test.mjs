@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const ops=read('timer-operations.js');
 const app=read('app.js'),rules=read('firestore.rules'),index=read('index.html'),parent=read('parent.html');
 test('ordinary and paused video both use zero-or-positive pause fields and one Rules validator',()=>{
-  assert.match(app,/createdBy:uid,edited:false,pauseMs,pauseCount/);
+  assert.match(ops,/createdBy:uid,edited:false,pauseMs,pauseCount/);
+  assert.match(app,/return timerOperations\(\)\.stopVideo\(id\)/);
   assert.match(rules,/d\.pauseCount == 0 \? d\.pauseMs == 0 :/);
   assert.match(rules,/function validKidPausedVideoEnd/);
 });

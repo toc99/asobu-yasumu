@@ -77,11 +77,11 @@ test('migration is unnecessary and original ticket creation remains compatible',
   assert.match(source,/dbApi\.orderBy\('createdAt','desc'\)/);
 });
 
-test('release, navigation and PWA cache agree on v3.37.1',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.37\.1'/);
-  assert.match(child,/v3\.37\.1/);
-  assert.match(parent,/v3\.37\.1/);
-  assert.match(app,/feedback\.js\?v=3\.37\.1/);
-  assert.match(file('sw.js'),/asobu-yasumu-v3-37-1-reward-permission/);
+test('release, navigation and PWA cache agree on v3.39.0',()=>{
+  assert.match(notes,/APP_VERSION = 'v3\.39\.0'/);
+  assert.match(child,/v3\.39\.0/);
+  assert.match(parent,/v3\.39\.0/);
+  assert.match(app,/feedback\.js\?v=3\.39\.0/);
+  assert.match(file('sw.js'),/asobu-yasumu-v3-39-0-voice-timer/);
   assert.match(style,/ui-primary-nav\.parent-nav\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
 });

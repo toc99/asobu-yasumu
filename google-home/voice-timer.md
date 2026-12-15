@@ -1,4 +1,4 @@
-# Google Home 音声タイマー（v3.38.0 開発版）
+# Google Home 音声タイマー（v3.39.0 開発版）
 ## 仕様
 - STEP1: Matterbridge の8操作・12照会の明示コマンドを127.0.0.1:18792で受付。POST、Basic認証、固定URL、空ボディまたは厳密な{}のみ。子ども単位の多重実行・3秒以内の再操作を拒否。トグルは使用しない。
 - STEP2: iPadと同じ timer-operations.js / timer-policy.js を使用。従来・日次上限、動画上限、休憩、特例、日付跨ぎ、利用履歴・日次報酬同期を維持。従来モードのゲーム機は保護者指定、日次上限モードは従来通りsw1。音声からの直接切替・一時停止・再開・取消・過去訂正・報酬受取・保護者操作は対象外。
@@ -9,7 +9,7 @@
 Node.js 22以上、Java 21、既存のnpm lockfileを使用する。npm ci、npm test、npm run test:rules。新規テスト: tests/voice-timer-input.test.mjs と tests/firestore-rules.v338-voice.test.mjs。実機でGoogle HomeとMatterbridgeも確認する。すべて成功するまではmainにマージ・ルール公開・ライブサービスの起動を行わない。
 ## 公開順
 1. 既存FirestoreインデックスをFirebase Consoleで棚卸し。sessions（collection scope）childId ASC + end DESC を追加し、状態がEnabledになるまで待つ。firestore.indexes.json に宣言済み。既存インデックスを削除しない。既存の未管理インデックスがある場合、deploy --only firestore:indexes の削除確認に安易に同意しない。
-2. 新Rulesを公開し、正常系・権限エラー・既存報酬を確認後にPagesを公開、全端末をv3.38.0に更新。保護者設定はまだOFF。
+2. 新Rulesを公開し、正常系・権限エラー・既存報酬を確認後にPagesを公開、全端末をv3.39.0に更新。保護者設定はまだOFF。
 3. Ubuntuの既存asobu-yasumu checkoutでgit statusとHEADを確認、承認済みmainへのfast-forwardのみ。既存の通知用.env.local、.local、IPCを保持。既存通知サービスは変更不要。
 4. Ubuntuで `ss -H -ltn 'sport = :18792'` の出力が空であることを確認。同じUbuntu一般ユーザーとして bash google-home/install-voice-timer.sh を実行。ローカルtokenファイルを新規作成し、ユーザーsystemdユニットを登録する。未起動・未有効。tokenの内容はGitやチャットへ貼らない。
 ## 先行プレビュー（Firebase書込なし）

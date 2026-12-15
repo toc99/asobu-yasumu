@@ -42,8 +42,25 @@ test('monitor is written independently and collector only reads bounded local da
  assert.match(ui,/onSnapshot\(monitorRef/);
  assert.match(ui,/includeMetadataChanges:true/);
  for(const id of ['connection','host','version','last','uptime','speakers','rate','wifi','watchdog','recovery','temp','memory','disk','events','delivery','counts','note'])assert.ok(html.includes('id="gh-monitor-'+id+'"'),id);
- assert.match(sw,/google-home-monitor\.js\?v=3\.37\.1/);
+ assert.match(sw,/google-home-monitor\.js\?v=3\.39\.0/);
  assert.match(collector,/os\.replace\(temp,OUT\)/);assert.match(collector,/home-wifi-watchdog\.service/);
  assert.doesNotMatch(collector,/rfkill|networkctl|netplan|systemctl','restart/);
- const python=spawnSync('python3',['-c','import ast,sys; ast.parse(sys.stdin.read())'],{input:collector,encoding:'utf8'});if(!python.error)assert.equal(python.status,0,python.stderr);
+ const candidates=process.env.ASOBU_TEST_PYTHON
+   ? [[process.env.ASOBU_TEST_PYTHON,[]]]
+   : process.platform==='win32'
+     ? [['py',['-3']],['python',[]],['python3',[]]]
+     : [['python3',[]]];
+ const interpreter=candidates.find(([exe,args])=>{
+   const probe=spawnSync(exe,[...args,'-c',
+     'import sys; assert sys.version_info.major == 3'],
+     {encoding:'utf8'});
+   return !probe.error && probe.status===0;
+ });
+ assert.ok(interpreter,'Working Python 3 interpreter required');
+ const [exe,args]=interpreter;
+ const python=spawnSync(exe,[...args,'-c',
+   'import ast,sys; ast.parse(sys.stdin.read())'],
+   {input:collector,encoding:'utf8'});
+ assert.ifError(python.error);
+ assert.equal(python.status,0,python.stderr);
 });

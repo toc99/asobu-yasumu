@@ -3,6 +3,7 @@ import {initializeApp} from 'firebase/app';
 import {getAuth,signInWithEmailAndPassword} from 'firebase/auth';
 import {getFirestore,doc,collection,onSnapshot,query,orderBy,limit,getDocFromServer,setDoc,serverTimestamp,deleteDoc} from 'firebase/firestore';
 import {firebaseConfig,householdId} from '../firebase-config.js';
+import {observeCarryResume} from '../cycle-policy.js';
 import {defaultConfig,quiet,timedEvents,approvalEvents,rewardEvents,allDoneEvents,eligibleNotice,inventoryEvents,stamp,DAY,routeTargets,knownSpeakers,deliverySummary} from '../google-home-policy.js';
 import {MAX_PENDING,validQueued,liveEvent,sortedQueue,batchFor,safeRetry,queueView,lifetime} from '../google-home-queue.js';
 import {loadExtendedPokemonNames} from '../pokedex-data.js';
@@ -85,7 +86,7 @@ onlineAt=Date.now();
 unsub.push(listen(configRef,'config',readConfig));
 unsub.push(listen(ref('settings','main'),'settings',s=>settings=s.data()||{}));
 for(const id of ['older','younger']){
- unsub.push(listen(ref('profiles',id),'profile:'+id,s=>profiles[id]=s.exists()?s.data():null));
+ unsub.push(listen(ref('profiles',id),'profile:'+id,s=>profiles[id]=observeCarryResume(profiles[id],s.exists()?s.data():null)));
  unsub.push(listen(ref('pokemonInventory',id),null,s=>{
   const before=inventory[id],after=s.exists()?s.data():null;inventory[id]=after;
   if(before&&after&&after.version!==before.version)
@@ -201,7 +202,7 @@ async function health(){
   readConfig(s);if(!cfg)return;onlineAt=Date.now();
   // Authoritative reads ensure stale cached profiles are not used for timed notices.
   const docs=await Promise.all([getDocFromServer(ref('settings','main')),...['older','younger'].map(id=>getDocFromServer(ref('profiles',id)))]);
-  settings=docs[0].data()||{};profiles.older=docs[1].data()||null;profiles.younger=docs[2].data()||null;
+  settings=docs[0].data()||{};profiles.older=observeCarryResume(profiles.older,docs[1].data()||null);profiles.younger=observeCarryResume(profiles.younger,docs[2].data()||null);
   freshDocs.add('config');freshDocs.add('settings');freshDocs.add('profile:older');freshDocs.add('profile:younger');
   // A slow speaker scan must not delay cloud health refresh or the heartbeat.
   if(statusDirty||Date.now()-lastStatus>=60000)void status();

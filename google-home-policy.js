@@ -1,4 +1,5 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
+import {carryoverForecast,completedCarryover} from './cycle-policy.js';
 import {effectivePausedMillis} from './pause-timing.js';
 import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
@@ -8,12 +9,13 @@ export const TYPES=Object.freeze({
  gameStart:'ゲーム開始',gameWarning:'ゲーム終了予告',gameDue:'ゲームのお知らせ時間',videoStart:'動画開始',
  videoWarning:'動画終了予告',videoDue:'動画のお知らせ時間',forgotten:'終了ボタンの確認',
  gameElapsed:'ゲーム経過時間（60分ごと）',videoElapsed:'動画経過時間（60分ごと）',
+ carryWarning:'持ち越し事前予告',carryBegin:'持ち越し発生',carryStop:'終了時の持ち越し',carryResume:'持ち越し休憩再開',carryEnd:'持ち越し休憩終了',
  restStart:'休憩開始',restEnd:'休憩終了',bedtime:'就寝準備',pokemon:'ポケモン獲得・進化',
  activity:'チャレンジ承認',xp:'経験値獲得',level:'レベルアップ',evolveReady:'進化条件達成',
  allDone:'全11チャレンジ達成',generation:'新世代解放'
 });
 export const defaultConfig=()=>({enabled:false,bridgeUid:'',speaker:'',volume:35,gameMinutes:60,warningMinutes:5,
- forgottenMinutes:5,quietStart:'22:00',quietEnd:'07:00',bedtime:'21:00',
+ forgottenMinutes:5,carryWarningMinutes:5,quietStart:'22:00',quietEnd:'07:00',bedtime:'21:00',
  types:Object.fromEntries(Object.keys(TYPES).map(k=>[k,['gameWarning','gameDue','videoWarning','videoDue','restEnd','forgotten','bedtime','pokemon','level','allDone'].includes(k)]))});
 export const MAX_SPEAKERS=5, MAX_DISCOVERED=12;
 export const ROUTE_TYPES=Object.freeze({...TYPES,manual:'テスト・手動通知'});
@@ -114,6 +116,21 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    const dueSession=(daily||combined)?session+':day:'+videoDayIndex(now):session;
    add(mode+'Start',session,game?(stamp(p.startedAt)||start):start,name+'、'+word+'を開始したよ。',30000);
    if(!paused){
+    if(!combined){
+     const info=carryoverForecast(p,settings,now,Math.max(0,now-start-pausedMs));
+     if(info){
+      // lastSessionId is updated on final stop, not on an intermediate mode switch.
+      const key=id+':'+(p.lastSessionId||'first')+':'+info.stop;
+      const morning=jstDay(now)===jstDay(info.morning)?'今朝':'明日';
+      const m=[0,1,3,5,10].includes(c.carryWarningMinutes)?c.carryWarningMinutes:5;
+      if(m>0&&now<info.boundary)add('carryWarning',key,Math.max(start,info.boundary-m*MIN,Number(p.carryResumeObservedAt)||0),name+'、あと'+Math.ceil(info.untilMs/MIN)+'分で、休憩時間が'+morning+'に持ち越されるようになるよ。');
+      if(now>=info.boundary){
+       const at=Math.max(start,info.boundary,Number(p.carryResumeObservedAt)||0);
+       const rate=info.rate===2&&!(Number(p.restUntil)>now+Math.max(0,now-start-pausedMs)+(Number(p.cycleUsedMs)||0)+(p.restException?.state==='active'?(Number(p.restException.debtMs)||0):0))?'1分遊ぶごとに、'+morning+'の休憩時間が2分増えるよ。':'';
+       add('carryBegin',key,at,name+'、これから遊び続けると、休憩時間が'+morning+'に持ち越されるよ。'+rate);
+      }
+     }
+    }
     // Only the latest completed whole hour is eligible; never replay an old backlog.
     const hours=Math.floor((now-start-pausedMs)/(60*MIN));
     if(hours>=1){
@@ -141,9 +158,17 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    }
   }else{
    const due=restDeadline(p,settings),startRest=Number(p.restStart)||0;
-   if(due>now&&startRest>0&&p.lastSessionId)add('restStart',id+':'+p.lastSessionId,startRest,name+'、休憩が始まったよ。終了予定は'+when(due)+'だよ。');
+   const carry=completedCarryover(p,settings);
+   if(carry&&p.lastSessionId){
+    const key=id+':'+p.lastSessionId+':'+carry.stop;
+    const mins=Math.ceil(carry.carryMs/MIN);
+    if(due>now&&c.types?.carryStop)add('carryStop',key,startRest,name+'、休憩が始まったよ。'+mins+'分の休憩が持ち越される予定だよ。次に遊べる予定は'+when(due)+'だよ。');
+    if(due>now)add('carryResume',key,carry.resumeAt,name+'、持ち越した'+mins+'分の休憩を再開するよ。');
+    if(c.types?.carryEnd)add('carryEnd',key+':'+due,due,name+'、持ち越した休憩が終わったよ。iPadで利用状況を確認してね。');
+   }
+   if(due>now&&startRest>0&&p.lastSessionId&&!(carry&&c.types?.carryStop))add('restStart',id+':'+p.lastSessionId,startRest,name+'、休憩が始まったよ。終了予定は'+when(due)+'だよ。');
    // Use the actual recomputed deadline, not raw restUntil. Do not imply permission to start a new session.
-   if(due>0&&(!isDailyMode(p)||due>startRest))add('restEnd',id+':'+due,due,name+'、休憩の時間が終わったよ。iPadで利用状況を確認してね。');
+   if(due>0&&(!isDailyMode(p)||due>startRest)&&!(carry&&c.types?.carryEnd))add('restEnd',id+':'+due,due,name+'、休憩の時間が終わったよ。iPadで利用状況を確認してね。');
   }
  }
  const bedtime=minute(c.bedtime);
