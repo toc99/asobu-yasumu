@@ -58,3 +58,12 @@ test('cross-midnight video counts today only and freezes when paused',()=>{
  assert.match(timerQueryAnswer(cmd('video','remaining'),v,settings,cfg,clock).text,/残り25分/);
  assert.match(timerQueryAnswer(cmd('video','elapsed'),v,settings,cfg,clock).text,/25分利用/);
 });
+
+test('voice query uses the stricter self limit, including independent video quota and an expired daily entry',()=>{
+ const slot=day%2===0?'even':'odd',d={...p,activeStart:now-10*M,playMode:'daily',dailyLimitMinutes:120,dailyPlayUsage:{day,usedMs:20*M},dailyRewardCursor:day,selfLimitSchedule:{fromDay:day-1,minutes:60,previousMinutes:null},selfLimitByDay:{[slot]:{day,minutes:45}}};
+ assert.match(answer('game','remaining',d).text,/残り15分/);
+ assert.match(answer('active','remaining',{...d,selfLimitByDay:{[slot]:{day:day-2,minutes:10}}}).text,/残り30分/);
+ assert.equal(answer('game','remaining',{...d,dailyPlayUsage:{day,usedMs:35*M}}).result,'exhausted');
+ const idle={...d,activeStart:0,dailyVideoUsage:{day,usedMs:28*M}};
+ assert.match(answer('video','remaining',idle).text,/動画利用時間は残り2分/);
+});

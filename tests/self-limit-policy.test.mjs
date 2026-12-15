@@ -50,3 +50,8 @@ test('today/tomorrow only; usage never resets and cannot be reduced below consum
   assert.equal(check({day:20801,usedMs:1}),'invalid');
   assert.equal(check({parentMinutes:0}),'parent-cap');
 });
+
+test('tighten-only refuses a redundant day plan above an existing standing cap',()=>{
+ assert.equal(check({standingMinutes:60,previousMinutes:90,proposedMinutes:70}),'relax');
+ assert.equal(check({standingMinutes:60,previousMinutes:90,proposedMinutes:60}),null);
+});

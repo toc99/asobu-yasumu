@@ -83,6 +83,22 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(finish(h));
   await assertFails(start(h));
  });
+ test('self limit blocks direct Web start, resume and switch, but never traps the final stop',async()=>{
+  const now=Date.now(),day=videoDayIndex(now),slot=day%2===0?'even':'odd';
+  const self={selfLimitByDay:{[slot]:{day,minutes:30}},selfLimitMode:'tighten-only'};
+  const h='v340-self-direct';await seed(h,{...self,dailyPlayUsage:{day,usedMs:30*MIN}});
+  await assertFails(start(h));await assertFails(start(h,'older','video'));
+  await assertFails(start(h,'older','game',p=>({...p,selfLimitByDay:{}})));
+  await assertSucceeds(start(h,'younger'));
+  const active='v340-self-active';
+  await seed(active,{...self,dailyPlayUsage:{day,usedMs:29*MIN},activeStart:now-5*MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-5*MIN),pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-3*MIN)});
+  await assertFails(finish(active,{target:'video'}));
+  const p=(await getDoc(ref(kid,active))).data(),at=Date.now();
+  await assertFails(updateDoc(ref(kid,active),{pauseStartedAt:null,pauseTotalMs:at-p.pauseStartedAt.toMillis(),dailyPlayPause:dailyPlayPauseAfterResume(p,at),updatedAt:serverTimestamp()}));
+  await assertSucceeds(finish(active));await assertFails(start(active));
+  const ended=(await getDoc(ref(kid,active))).data();
+  assert.equal(ended.activeStart,0);assert.equal(ended.selfLimitByDay[slot].minutes,30);
+ });
  test('a very short paused session can still end without being trapped in pause',async()=>{
   const now=Date.now(),h='v335-short-paused';
   await seed(h,{activeStart:now-2*MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-2*MIN),pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN+250)});

@@ -35,6 +35,6 @@ export function checkSelfLimitChange({ mode, playMode, authenticatedChildId, tar
   if (day === today && proposedMinutes * MINUTE < usedMs) return 'already-used';
   const oldLimit = plannedSelfLimit(standingMinutes, previousMinutes);
   const nextLimit = plannedSelfLimit(standingMinutes, proposedMinutes);
-  if (mode === 'tighten-only' && oldLimit !== null && (proposedMinutes > (previousMinutes ?? oldLimit) || nextLimit > oldLimit)) return 'relax';
+  if (mode === 'tighten-only' && oldLimit !== null && (proposedMinutes > oldLimit || nextLimit > oldLimit)) return 'relax';
   return null;
 }

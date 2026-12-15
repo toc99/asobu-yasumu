@@ -80,6 +80,27 @@ else{
   const vfull='v338-voice-vfull';await seed(vfull,{...base,dailyVideoUsage:{day,usedMs:30*MIN}});
   await assert.rejects((await ops(vfull)).startVideo('older'),/使い切り/);
  });
+ test('self quota cannot be bypassed by a voice actor writing directly; final stop remains permitted',async()=>{
+  const day=daily.videoDayIndex(Date.now()),slot=day%2===0?'even':'odd';
+  const base={playMode:'daily',dailyLimitMinutes:120,dailyPlayUsage:{day,usedMs:45*MIN},dailyPlayPause:daily.videoDailyPauseReset(),dailyRewardCursor:day,dailyRewardFromDay:day+1,dailyRewardHistory:{},selfLimitMode:'tighten-only',selfLimitByDay:{[slot]:{day,minutes:45}}};
+  const h='v340-voice-self-full';await seed(h,base);
+  await assert.rejects((await ops(h)).startPlay('older','sw2'),/使い切り/);
+  await assert.rejects((await ops(h)).startVideo('older'),/使い切り/);
+  const p=ref(db,h,'profiles','older');
+  const start={activeStart:Date.now(),deviceId:'sw1',startedAt:serverTimestamp(),updatedAt:serverTimestamp()};
+  await assertFails(updateDoc(p,start));
+  await assertFails(updateDoc(p,{...start,selfLimitByDay:{}}));
+  await assertFails(updateDoc(p,{selfLimitMode:'bounded',updatedAt:serverTimestamp()}));
+  const allowed='v340-voice-self-allowed';
+  await seed(allowed,{...base,dailyPlayUsage:{day,usedMs:10*MIN}});
+  await assertSucceeds((await ops(allowed)).startPlay('older','sw2'));
+  const ending='v340-voice-self-end',now=Date.now();
+  await seed(ending,{...base,activeStart:now-MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-MIN)});
+  await assertSucceeds((await ops(ending)).endPlay('older'));
+  const ended=(await getDocFromServer(ref(db,ending,'profiles','older'))).data();
+  assert.equal(ended.activeStart,0);assert.ok(ended.dailyPlayUsage.usedMs>=46*MIN);
+  assert.equal(ended.selfLimitByDay[slot].minutes,45);
+ });
  test('bridge history query requires enabled child, JST day and bounded limit',async()=>{
   const h='v338-voice-history',now=Date.now(),start=daily.videoDayStart(now);
   await seed(h);
