@@ -1073,6 +1073,24 @@ service cloud.firestore {
       let e=p.get('selfLimitByDay',{}).get(selfLimitSlot(day),{});
       return e.get('day',-1)==day ? e.get('minutes',null) : null;
     }
+    function selfLimitStanding(p,day) {
+      let s=p.get('selfLimitSchedule',{});
+      return day>=s.get('fromDay',-1)?s.get('minutes',null):s.get('previousMinutes',null);
+    }
+    function validSelfLimitSchedule(h,id,p,n,today) {
+      let s=n.get('selfLimitSchedule',{});
+      let before=selfLimitStanding(p,today+1);
+      let after=s.get('minutes',null);
+      return n.diff(p).affectedKeys().hasOnly(['selfLimitSchedule','selfLimitAuditId','updatedAt'])
+        && dailyMode(p)&&dailyConfigured(p)&&dailyRewardReady(p)&&!dailyActive(p)
+        && p.get('pauseStartedAt',null)==null
+        && s.keys().hasAll(['fromDay','minutes','previousMinutes'])
+        && s.keys().hasOnly(['fromDay','minutes','previousMinutes'])
+        && s.fromDay==today+1 && s.previousMinutes==selfLimitStanding(p,today)
+        && before!=after
+        && validSelfLimitMinutes(h,id,p,today+1,today,before,after)
+        && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'schedule',today+1,before,after));
+    }
     function selfLimitOwn(h,id) { return isKid(h) && get(memberPath(h)).data.get('childId','')==id; }
     function selfLimitAuditPath(h,id) { return /databases/$(database)/documents/households/$(h)/selfLimitAudit/$(id); }
     function selfLimitLog(h,id,action,day,before,after) {
@@ -1114,13 +1132,15 @@ service cloud.firestore {
         && e.keys().hasAll(['day','minutes']) && e.keys().hasOnly(['day','minutes'])
         && e.day==day && before!=after
         && validSelfLimitMinutes(h,id,p,day,today,before,after)
+        && (isParent(h)||selfLimitMode(p)!='tighten-only'||selfLimitStanding(p,day)==null
+          || (after is int && after<=selfLimitStanding(p,day)))
         && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'day',day,before,after));
     }
     function validSelfLimitUpdate(h,id) {
       let p=resource.data;let n=request.resource.data;let today=videoDay(request.time.toMillis());
       return (isParent(h)||selfLimitOwn(h,id)) && n.updatedAt==request.time
         && (validSelfLimitMode(h,id,p,n) || validSelfLimitDay(h,id,p,n,today,today)
-          || validSelfLimitDay(h,id,p,n,today+1,today));
+          || validSelfLimitDay(h,id,p,n,today+1,today) || validSelfLimitSchedule(h,id,p,n,today));
     }
     function validSelfLimitAuditCreate(h,logId) {
       let d=request.resource.data;

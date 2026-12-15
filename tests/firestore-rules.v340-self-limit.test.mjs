@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import * as api from 'firebase/firestore';
-import {saveSelfLimit,selfLimitAt,selfLimitSlot} from '../self-limit-store.js';
+import {saveSelfLimit,selfLimitAt,selfLimitSlot,selfLimitStanding,selfLimitForDay} from '../self-limit-store.js';
 import {videoDayIndex} from '../video-cycle-policy.js';
+test('schedule preserves current day and composes with date-specific plan',()=>{
+ const p={selfLimitSchedule:{fromDay:20001,minutes:60,previousMinutes:90},selfLimitByDay:{odd:{day:20001,minutes:45}}};
+ assert.equal(selfLimitStanding(p,20000),90);assert.equal(selfLimitStanding(p,20001),60);
+ assert.equal(selfLimitForDay(p,20001),45);assert.equal(selfLimitForDay(p,20002),60);
+});
 test('stale slot is ignored',()=>{assert.equal(selfLimitAt({selfLimitByDay:{even:{day:20000,minutes:60}}},20002),null);});
 if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{skip:true},()=>{});}else{
  const env=await initializeTestEnvironment({projectId:'demo-asobu-v316',firestore:{host:'127.0.0.1',port:8080,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
@@ -47,6 +52,16 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{sk
   await assertSucceeds(save(h,'parent','parent-only',{action:'mode',day:-1}));
   await assertFails(raw(h,'older',45));
   assert.equal(selfLimitAt((await api.getDoc(ref(db('older'),h,'profiles','older'))).data(),today()),90);
+ });
+ test('standing plan is effective tomorrow, cannot be relaxed by child',async()=>{
+  const h='self-limit-schedule';await seed(h);
+  await assertSucceeds(save(h,'older',90,{action:'schedule',day:today()+1}));
+  await assertSucceeds(save(h,'older',60,{action:'schedule',day:today()+1}));
+  await assertFails(raw(h,'older',80,{day:today()+1}));
+  const p=(await api.getDoc(ref(db('older'),h,'profiles','older'))).data();
+  assert.equal(selfLimitStanding(p,today()),null);assert.equal(selfLimitStanding(p,today()+1),60);
+  await assert.rejects(save(h,'older',80,{action:'schedule',day:today()+1}));
+  await assertSucceeds(save(h,'parent',null,{action:'schedule',day:today()+1}));
  });
  test('day scope and active state',async()=>{
   const h='self-limit-day';await seed(h);

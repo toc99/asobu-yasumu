@@ -1,3 +1,5 @@
+import {selfLimitCard,openSelfLimitDialog} from './self-limit-ui.js';
+import {saveSelfLimit} from './self-limit-store.js';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
@@ -42,7 +44,7 @@ let selectedDay=dayStart(Date.now()), historyTab='home', toastHandle=null, famil
 let focusChild='older', parentFocusChild='older', kidView='time', parentView='home';
 let playerRenderSignature='', playerRenderedAt=0, dashboardRenderedAt=0;
 let lastActivityDayIndex=-1,feedbackUi=null,googleHomeUi=null;
-let parentIdentities=null;
+let parentIdentities=null, selfLimitChildId=null;
 const parentName=(actorUid,at)=>parentNameFor(parentIdentities,actorUid,at);
 function renderParentIdentity(){
   const node=$('parent-identity');if(!node)return;
@@ -2427,7 +2429,7 @@ function renderPlayers(now=Date.now()){
     return `<article class="player ${themeFor(p)} ${junior?'age-junior':''} ${!isParentPage&&id===focusChild?'ui-player-focused':''}" data-player-id="${id}" data-age-mode="${junior?'junior':'standard'}"><div class="player-head"><div><div class="player-name"><span class="emoji">${symbolFor(p)}</span>${safe(playerLabel(id))}</div><div class="player-sub">${safe(subtitle)}${junior?' · 🌱 やさしい がめん':''}</div></div><span class="pill ${st}">${junior?juniorTitle:title}</span></div>
       <div class="big-time"><div class="caption">${junior?juniorMainTitle:mainTitle}</div><div class="digits">${hms(summaryFor(p,now))}</div><div class="detail">${safe(dailyMode&&st==='ready'?(dailyExhausted?'今日の利用時間はおしまい。明日また遊ぼう。':'残り時間の中で遊ぼう。'):junior?juniorSub:sub)}</div></div>
       <div class="progress"><i style="width:${progress.toFixed(1)}%"></i></div><div class="forecast"><strong>${junior?'⏰ じかんの おやくそく':st==='playing'?'⏰ いま終わったら':st==='watching'?'📺 いま終わったら':st==='resting'?'⌛ 前の利用時間':'✨ じぶんでじかんを決めよう'}</strong><div class="forecast-line">${safe(junior?juniorDetail:detail)}</div>${!dailyMode&&!junior&&st==='playing'&&!pausePolicy()?'<small>あと5分あそぶと、休憩時間も5分増えるよ</small>':''}</div>
-      <div class="player-primary-actions">${actions}${pauseAction}${modeSwitch}${videoAction}${dailyBadge}${isParentPage&&dailyMode&&(st==='playing'||st==='watching')?`<button class="btn outline" data-daily-parent-stop="${id}:${st==='playing'?'game':'video'}" ${busy||!canOperate()?'disabled':''}>利用を終了（保護者）</button>`:''}</div>${pausedNote}${cycleNote}${exceptionNote}${carryBadge}${undoAction}${!isParentPage?retroAction:''}${penaltyBanner}${pokemonReward}
+      <div class="player-primary-actions">${actions}${pauseAction}${modeSwitch}${videoAction}${dailyBadge}${selfLimitCard(p,id,now,{parent:isParentPage,own:selfLimitChildId,enabled:!busy&&canOperate()})}${isParentPage&&dailyMode&&(st==='playing'||st==='watching')?`<button class="btn outline" data-daily-parent-stop="${id}:${st==='playing'?'game':'video'}" ${busy||!canOperate()?'disabled':''}>利用を終了（保護者）</button>`:''}</div>${pausedNote}${cycleNote}${exceptionNote}${carryBadge}${undoAction}${!isParentPage?retroAction:''}${penaltyBanner}${pokemonReward}
       <details class="player-tools" data-player-tools="${id}" ${keepOpen.has(id)?'open':''}>
         <summary>⏳ 待ち時間の調整・その他の操作</summary>
         <div class="player-tools-content">${retroAction}${manualAction}${restOverrideAction}${nightAction}${correction}<div class="manual-info">${safe(recordText)}${p.manualRestUntil>now?`<strong>手動設定の残り：${brief(manualWaitRemaining(p,now))}</strong>`:''}</div></div>
@@ -2685,9 +2687,9 @@ function renderParentDashboard(now=Date.now()){
 }
 function playerLayoutSignature(now=Date.now()){
   if(!model.ready)return '';
-  return JSON.stringify({online:canOperate(),busy,day:rewardDayIndex(now),kids:ids.map(id=>{
+  return JSON.stringify({online:canOperate(),busy,selfLimitChildId,day:rewardDayIndex(now),kids:ids.map(id=>{
     const p=model.profiles[id]||{};
-    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,videoDayRemaining(p,now)<=0,dailyVideoLimit(model.settings),p.dailyVideoUsage?.day,p.dailyVideoUsage?.usedMs,p.videoDailyPause?.usedMs,p.playMode,p.dailyLimitMinutes,p.dailyPenaltyEnabled,p.dailyPenaltyWaivedDay,dailyPenaltyMinutes(p,now),p.dailyPlayUsage?.day,p.dailyPlayUsage?.usedMs,p.dailyPlayPause?.usedMs,dailyPlayRemaining(p,now)<=0,
+    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,videoDayRemaining(p,now)<=0,dailyVideoLimit(model.settings),p.dailyVideoUsage?.day,p.dailyVideoUsage?.usedMs,p.videoDailyPause?.usedMs,p.playMode,p.dailyLimitMinutes,p.selfLimitMode,p.selfLimitByDay,p.selfLimitSchedule,p.dailyPenaltyEnabled,p.dailyPenaltyWaivedDay,dailyPenaltyMinutes(p,now),p.dailyPlayUsage?.day,p.dailyPlayUsage?.usedMs,p.dailyPlayPause?.usedMs,dailyPlayRemaining(p,now)<=0,
       p.restUntil,p.restStart,p.lastDuration,p.manualRestUntil,p.manualRestMinutes,
       p.lastSessionId,p.rewardLastDayIndex,p.rewardBlockedSessionId,p.rewardLastSessionId,
       p.rewardSuspendedUntil,stampMillis(p.updatedAt),
@@ -2765,7 +2767,7 @@ function listenerError(e){
   toast('クラウドの接続が切れました。再接続して最新状態を確認してください。');render();
 }
 function unsubscribeListeners(){cleanups.forEach(fn=>{try{fn();}catch{}});cleanups=[];}
-function disconnect(){parentIdentities=null;renderParentIdentity();unsubscribeListeners();feedbackUi?.stop();googleHomeUi?.stop();model.profiles={};model.sessions=[];model.presence=null;model.ready=false;model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;model.auditLogs=[];model.retroReports=[];model.retroReportsLoaded=false;model.retroReportsServerConfirmed=false;renderRetroAdmin();model.reportSessions=[];model.reportLoaded=false;model.reportFromCache=true;model.reportTruncated=false;model.rewards=[];model.rewardsLoaded=false;model.rewardsServerConfirmed=false;model.activityRequests=[];model.activityLoaded=false;model.activityServerConfirmed=false;model.bonusGrants=[];model.bonusLoaded=false;model.bonusServerConfirmed=false;model.pokemonReleaseEvents=[];model.pokemonReleaseLoaded=false;model.pokemonReleaseServerConfirmed=false;pokemonReleasePending=null;model.pokemonInventories={older:null,younger:null};model.inventoryLoaded={older:false,younger:false};model.inventoryError={older:'',younger:''};previousRest.clear();if($('team-picker')?.open)$('team-picker').close();editingTeamSlot=null;renderFavoriteTeam();renderBonuses();retryAfterError=false;renderReport();}
+function disconnect(){selfLimitChildId=null;document.getElementById('self-limit-dialog')?.close();parentIdentities=null;renderParentIdentity();unsubscribeListeners();feedbackUi?.stop();googleHomeUi?.stop();model.profiles={};model.sessions=[];model.presence=null;model.ready=false;model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;model.auditLogs=[];model.retroReports=[];model.retroReportsLoaded=false;model.retroReportsServerConfirmed=false;renderRetroAdmin();model.reportSessions=[];model.reportLoaded=false;model.reportFromCache=true;model.reportTruncated=false;model.rewards=[];model.rewardsLoaded=false;model.rewardsServerConfirmed=false;model.activityRequests=[];model.activityLoaded=false;model.activityServerConfirmed=false;model.bonusGrants=[];model.bonusLoaded=false;model.bonusServerConfirmed=false;model.pokemonReleaseEvents=[];model.pokemonReleaseLoaded=false;model.pokemonReleaseServerConfirmed=false;pokemonReleasePending=null;model.pokemonInventories={older:null,younger:null};model.inventoryLoaded={older:false,younger:false};model.inventoryError={older:'',younger:''};previousRest.clear();if($('team-picker')?.open)$('team-picker').close();editingTeamSlot=null;renderFavoriteTeam();renderBonuses();retryAfterError=false;renderReport();}
 async function recheckConnection(){
   if(!navigator.onLine){model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;render();return;}
   if(reconnecting)return reconnecting;
@@ -3415,6 +3417,18 @@ function initUiEvents(){
    if(btn.dataset.parentView){setParentView(btn.dataset.parentView,true,btn.dataset.focusTarget);return;}
    if(btn.dataset.action==='start')chooseStart(btn.dataset.child);
    if(btn.dataset.action==='end')chooseEnd(btn.dataset.child);
+   if(btn.dataset.selfLimitOpen||btn.dataset.selfLimitMode){
+     const id=btn.dataset.selfLimitOpen||btn.dataset.selfLimitMode,modeOnly=!!btn.dataset.selfLimitMode,p=model.profiles[id],actor=uid;
+     if(!p||!canOperate()||busy||(!isParentPage&&(modeOnly||selfLimitChildId!==id)))return;
+     openSelfLimitDialog({profile:p,id,now:Date.now(),parent:isParentPage,modeOnly,notify:toast,save:async change=>{
+       if(busy||!canOperate()||uid!==actor||auth.currentUser?.uid!==actor)throw Error('接続またはログインを確認してください');
+       busy=true;
+       try{if(change.action!=='mode')await syncDailyRewardProfile(id);
+         if(uid!==actor||auth.currentUser?.uid!==actor)throw Error('ログインが変わりました');
+         return await saveSelfLimit({db,api:dbApi,householdId,uid:actor,...change});
+       }finally{busy=false;render();}
+     }});return;
+   }
    if(btn.dataset.dailyPenaltyWaive){waiveDailyPenalty(btn.dataset.dailyPenaltyWaive);return;}
    if(btn.dataset.dailyRewardClaim){const [id,day]=btn.dataset.dailyRewardClaim.split(':');claimDailyLimitReward(id,Number(day));return;}
    if(btn.dataset.pokemonClaim){const [id,day,sid]=btn.dataset.pokemonClaim.split(':');claimPokemon(id,Number(day),sid);}
@@ -3512,7 +3526,7 @@ async function authorizeCurrentUser(){
     if(!['parent','kid'].includes(memberRole))throw Error('役割の設定が正しくありません。');
     if(isParentPage&&memberRole!=='parent')throw Error('この画面は保護者アカウント専用です。');
     if(!isParentPage&&memberRole!=='kid')throw Error('この画面はiPad専用アカウントでログインしてください。');
-    role=memberRole;uid=user.uid;renderParentIdentity();
+    role=memberRole;uid=user.uid;selfLimitChildId=memberRole==='kid'&&ids.includes(member.data().childId)?member.data().childId:null;renderParentIdentity();
     $('login-error').textContent='';$('retry-login')?.classList.add('hidden');showApp();
     if(!cleanups.length)listen();
     feedbackUi?.start(uid,role);
