@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc,setDoc,updateDoc,getDoc,runTransaction,serverTimestamp,Timestamp,deleteDoc} from 'firebase/firestore';
-import {dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,dailyVideoUsageAfter,videoDayIndex,videoDailyPauseReset,dailyRewardAdvance,dailyRewardInit} from '../video-cycle-policy.js';
+import {dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,dailyVideoPauseAfterResume,dailyVideoUsageAfter,videoDayIndex,videoDailyPauseReset,dailyRewardAdvance,dailyRewardInit} from '../video-cycle-policy.js';
 const MIN=60000;
 if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{skip:true},()=>{});}else{
  const env=await initializeTestEnvironment({projectId:'demo-asobu-v316',firestore:{host:'127.0.0.1',port:8080,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
@@ -15,7 +15,7 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   const day=videoDayIndex(Date.now());
   await env.withSecurityRulesDisabled(async c=>{
    const db=c.firestore();
-   for(const [uid,role] of [['kid-user','kid'],['parent-user','parent']])await setDoc(doc(db,'households',h,'members',uid),{role});
+   for(const [uid,role] of [['kid-user','kid'],['parent-user','parent'],['own-kid','kid']])await setDoc(doc(db,'households',h,'members',uid),{role,...(uid==='own-kid'?{childId:'older'}:{})});
    await setDoc(doc(db,'households',h,'settings','main'),{videoLimitMinutes:30});
    for(const id of ['older','younger'])await setDoc(ref(db,h,id),{activeStart:0,deviceId:null,startedAt:null,endedAt:null,videoStartedAt:null,videoDurationMinutes:0,restStart:0,restUntil:0,manualRestUntil:0,cycleUsedMs:0,cycleVideoUsedMs:0,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0,lastDuration:0,lastSessionId:'',lastSwitchSessionId:'',playMode:'daily',dailyLimitMinutes:60,dailyPlayUsage:{day,usedMs:0},dailyPlayPause:videoDailyPauseReset(),dailyVideoUsage:{day,usedMs:0},videoDailyPause:videoDailyPauseReset(),...(id==='older'?patch:other)});
   });
@@ -112,6 +112,49 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   const p=(await getDoc(ref(kid,h))).data(),at=Date.now();
   await assertSucceeds(updateDoc(ref(kid,h),{pauseStartedAt:null,pauseTotalMs:at-p.pauseStartedAt.toMillis(),dailyPlayPause:dailyPlayPauseAfterResume(p,at),updatedAt:serverTimestamp()}));
   await assertSucceeds(finish(h,{db:parent,actor:'parent-user'}));
+ });
+ // Same transaction as app.js: both pause ledgers and immutable audit.
+ async function resumeVideo(h,db=kid,actor='kid-user',modify=x=>x){
+  return runTransaction(db,async tx=>{
+   const p=(await tx.get(ref(db,h))).data(),now=Date.now();
+   tx.update(ref(db,h),modify({pauseStartedAt:null,pauseTotalMs:p.pauseTotalMs+now-Math.floor(p.pauseStartedAt.toMillis()),dailyPlayPause:dailyPlayPauseAfterResume(p,now),videoDailyPause:dailyVideoPauseAfterResume(p,now),updatedAt:serverTimestamp()}));
+   tx.set(doc(db,'households',h,'auditLogs','resume-'+p.pauseCount),{action:'play_resume',childId:'older',actorUid:actor,actorRole:'kid',before:'一時停止',after:'再開',sessionId:'',createdAt:serverTimestamp()});
+  });
+ }
+ test('v3.40.1 daily video resume with self limit, penalty, both pause ledgers and audit',async()=>{
+  const now=Date.now(),day=videoDayIndex(now),slot=day%2===0?'even':'odd';
+  const own=env.authenticatedContext('own-kid').firestore();
+  const initial={dailyLimitMinutes:60,dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:10}},selfLimitMode:'tighten-only',selfLimitSchedule:{fromDay:day,minutes:45,previousMinutes:50},selfLimitByDay:{[slot]:{day,minutes:40}},dailyPlayUsage:{day,usedMs:10*MIN},dailyVideoUsage:{day,usedMs:5*MIN},videoStartedAt:Timestamp.fromMillis(now-5*MIN),videoDurationMinutes:30,pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN)};
+  for(const [h,db,actor] of [['v3401-own',own,'own-kid'],['v3401-shared',kid,'kid-user']]){
+   await seed(h,initial);
+   await assertFails(resumeVideo(h,db,actor,p=>({...p,dailyPlayPause:{day,usedMs:0}})));
+   await assertFails(resumeVideo(h,db,actor,p=>({...p,videoDailyPause:{day,usedMs:0}})));
+   await assertFails(resumeVideo(h,db,actor,p=>({...p,selfLimitByDay:{}})));
+   await assertFails(resumeVideo(h,db,actor,p=>({...p,dailyVideoUsage:{day,usedMs:0}})));
+   await assertSucceeds(resumeVideo(h,db,actor));
+   const p=(await getDoc(ref(db,h))).data();
+   assert.equal(p.pauseStartedAt,null);assert.equal(p.pauseCount,1);
+   assert.deepEqual(p.dailyPlayPause,p.videoDailyPause);
+   assert.equal(p.dailyPlayUsage.usedMs,10*MIN);assert.equal(p.dailyVideoUsage.usedMs,5*MIN);
+   assert.deepEqual(p.selfLimitByDay,initial.selfLimitByDay);
+   await assertSucceeds(updateDoc(ref(db,h),{pauseStartedAt:serverTimestamp(),pauseCount:2,updatedAt:serverTimestamp()}));
+   await assertSucceeds(resumeVideo(h,db,actor));
+   await assertSucceeds(finish(h,{db,actor}));
+  }
+  for(const [h,patch] of [['v3401-combined-exhaust',{dailyPlayUsage:{day,usedMs:39*MIN}}],['v3401-video-exhaust',{dailyVideoUsage:{day,usedMs:29*MIN}}]]){
+   await seed(h,{...initial,...patch});
+   await assertFails(resumeVideo(h,own,'own-kid'));
+   await assertSucceeds(finish(h,{db:own,actor:'own-kid'}));
+  }
+ });
+ test('v3.40.1 paused video crossing JST midnight preserves separate daily ledgers',async()=>{
+  const now=Date.now(),day=videoDayIndex(now),boundary=day*86400000-32400000,h='v3401-midnight';
+  // Pause started before midnight; the elapsed paused time remains excluded.
+  await seed(h,{dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{},videoStartedAt:Timestamp.fromMillis(boundary-5*MIN),videoDurationMinutes:30,pauseCount:2,pauseTotalMs:MIN,pauseStartedAt:Timestamp.fromMillis(boundary-MIN),dailyPlayPause:{day:day-1,usedMs:MIN},videoDailyPause:{day:day-1,usedMs:MIN}});
+  await assertSucceeds(resumeVideo(h));
+  const p=(await getDoc(ref(kid,h))).data();
+  assert.equal(p.dailyPlayPause.day,day);assert.deepEqual(p.dailyPlayPause,p.videoDailyPause);
+  assert.equal(p.dailyPlayUsage.usedMs,0);assert.equal(p.dailyVideoUsage.usedMs,0);
  });
  async function advanceReward(h,modify=x=>x,db=kid){
   return runTransaction(db,async tx=>{

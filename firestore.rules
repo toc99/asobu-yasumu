@@ -949,15 +949,50 @@ service cloud.firestore {
         &&dailyVideoLedger(p,n,now,0,n.get('videoStartedAt',null) is timestamp,c)
         &&(n.activeStart>0?dailyGameStartShape(n,now):dailyVideoStartShape(n,c));
     }
+    // v3.40.1: share day, elapsed time and pause overlap between the
+    // combined and video quota checks. Avoid re-evaluating both running
+    // timers inside the same Firestore expression budget.
+    function resumeDayValue(m,day) {
+      return m.get('day',-1)==day?m.get('usedMs',0):0;
+    }
+    function resumeCharge(start,boundary,elapsed,pausedAt,dayPause) {
+      return start>=boundary?elapsed:videoMin(elapsed,videoMax(0,pausedAt-boundary-dayPause));
+    }
+    function validDailyResumeVideo(h,p,n,day,boundary,elapsed,increment) {
+      let start=p.videoStartedAt.toMillis();
+      let pause=p.get('videoDailyPause',null);
+      let dayPause=pause==null?0:resumeDayValue(pause,day);
+      let previous=pause==null&&start>=boundary?p.get('pauseTotalMs',0):dayPause;
+      let used=resumeDayValue(p.get('dailyVideoUsage',{}),day);
+      let c=dailyVideoConfigured(h);
+      let total=previous+increment;
+      return c is int&&c>=1&&c<=240
+        && total is int&&total>=0&&total<=86400000
+        && n.get('videoDailyPause',{})=={'day':day,'usedMs':total}
+        && used+resumeCharge(start,boundary,elapsed,p.pauseStartedAt.toMillis(),dayPause)<c*60000;
+    }
+    function validDailyResumeLedgers(h,p,n,now,day,end,started) {
+      let start=dailyStart(p);
+      let boundary=day*86400000-32400000;
+      let elapsed=videoMax(0,now-start-dailyPaused(p,now));
+      let increment=videoMax(0,end-videoMax(boundary,started));
+      let oldPause=resumeDayValue(p.get('dailyPlayPause',{}),day);
+      let used=resumeDayValue(p.get('dailyPlayUsage',{}),day);
+      return dailyConfigured(p)
+        && used+resumeCharge(start,boundary,elapsed,started,oldPause)<dailyOperationalLimit(p,day)*60000
+        && n.dailyPlayPause=={'day':day,'usedMs':oldPause+increment}
+        && (p.get('videoStartedAt',null) is timestamp
+          ? validDailyResumeVideo(h,p,n,day,boundary,elapsed,increment)
+          : n.get('videoDailyPause',null)==p.get('videoDailyPause',null));
+    }
     function validDailyModeResume(h) {
       let p=resource.data;let n=request.resource.data;let started=p.get('pauseStartedAt',null);
       let old=p.get('pauseTotalMs',0);let now=request.time.toMillis();let end=started.toMillis()+n.pauseTotalMs-old;
       return dailyActive(p)&&started is timestamp&&request.time>=started&&old is int&&old>=0
-        &&n.pauseTotalMs is int&&n.pauseTotalMs>=old&&n.pauseTotalMs<=604800000&&dailyValidTime(end,now)&&dailyAvailable(p,now)
+        &&n.pauseTotalMs is int&&n.pauseTotalMs>=old&&n.pauseTotalMs<=604800000&&dailyValidTime(end,now)
         &&n.diff(p).affectedKeys().hasOnly(['pauseStartedAt','pauseTotalMs','dailyPlayPause','videoDailyPause','updatedAt'])
         &&n.pauseStartedAt==null&&n.updatedAt==request.time
-        &&n.dailyPlayPause=={'day':videoDay(end),'usedMs':dailyPauseToday(p,end)+videoMax(0,end-videoMax(videoDayStart(end),started.toMillis()))}
-        &&(p.get('videoStartedAt',null) is timestamp?validDailyVideoResume(h,p,n,started,old):n.get('videoDailyPause',null)==p.get('videoDailyPause',null));
+        &&validDailyResumeLedgers(h,p,n,now,videoDay(now),end,started.toMillis());
     }
     function dailySegmentShape(p,d,id,now) {
       return d.keys().hasAll(['childId','start','end','duration','activityType','deviceId','transition','exceptionPlay','pauseMs','pauseCount','createdAt','createdBy','edited','dailyMode','dailyChargeMs'])
