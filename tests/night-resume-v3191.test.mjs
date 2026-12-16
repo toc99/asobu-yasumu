@@ -4,9 +4,15 @@ import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const rules=read('../firestore.rules'),app=read('../app.js'),notes=read('../release-notes.js');
 test('night resume permission route precedes expensive general profile validators',()=>{
-  const profileRules=rules.slice(rules.indexOf('match /profiles/{playerId}'));
-  const early=profileRules.indexOf('validKidNightResume(h, playerId)');
-  const general=profileRules.indexOf('validKidFavoriteTeamUpdate()');
+  // Follow the active profile rule through its dispatcher to the member branch.
+  const profileRules=rules.slice(rules.indexOf('match /profiles/{playerId}'),rules.indexOf('match /sessions/{sid}'));
+  assert.match(profileRules,/allow update: if validProfileWrite\(h,playerId\);/);
+  const dispatcher=rules.slice(rules.indexOf('function validProfileWrite('),rules.indexOf('function validMemberCycleSession('));
+  assert.match(dispatcher,/role in \['parent','kid'\] \? validMemberProfileWrite\(h,id,role,changed\)/);
+  const memberRules=rules.slice(rules.indexOf('function validMemberProfileWrite('),rules.indexOf('function validProfileWrite('));
+  const early=memberRules.indexOf('validKidNightResume(h, playerId)');
+  const general=memberRules.indexOf('validKidFavoriteTeamUpdate()');
+  assert.match(memberRules,/changed\.hasAny\(\['nightResumeAt','nightResumeWindowEnd'\]\)\s*&& validKidNightResume\(h, playerId\)/);
   assert.ok(early>=0 && general>early);
   assert.match(rules,/prev\.get\('videoStartedAt',null\) == null\s*&& inConfiguredNight\(h,now\)/);
 });
