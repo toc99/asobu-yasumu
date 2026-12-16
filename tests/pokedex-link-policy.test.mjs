@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -35,5 +38,5 @@ test('all four official destinations share the guard, including already open dia
   assert.doesNotMatch(html,/href="https:\/\/zukan\.pokemon\.co\.jp/);
   assert.equal((html.match(/data-pokedex-link hidden/g)||[]).length,2);
  }
- assert.match(read('sw.js'),/pokedex-link-policy\.js\?v=3\.40\.0/);
+ assert.match(read('sw.js'),new RegExp(String.raw`pokedex-link-policy\.js\?v=${versionPattern}`));
 });

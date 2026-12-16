@@ -1,3 +1,5 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -22,9 +24,9 @@ test('child and parent have distinct install identities, launch URLs and iOS ico
  for(const [role,html,manifest] of [['kid','index.html','manifest.webmanifest'],['parent','parent.html','parent.webmanifest']]){
  const page=txt(html),m=JSON.parse(txt(manifest));
  assert.equal(m.id,'./'+html);assert.equal(m.start_url,'./'+html);assert.equal(m.scope,'./');assert.equal(m.display,'standalone');
- assert.ok(page.includes('href="'+manifest+'?v=3.40.0" rel="manifest"'));
+ assert.ok(page.includes('href="'+manifest+'?v='+releaseVersion+'" rel="manifest"'));
  assert.ok(page.includes('href="icon-'+role+'-v3251-180.png" rel="apple-touch-icon" sizes="180x180"'));
- assert.ok(sw.includes('./'+manifest+'?v=3.40.0'));
+ assert.ok(sw.includes('./'+manifest+'?v='+releaseVersion));
  assert.deepEqual(m.icons.map(i=>i.sizes),['192x192','512x512']);
  for(const n of [180,192,512]){const p='icon-'+role+'-v3251-'+n+'.png';verifyPng(p,n);assert.ok(sw.includes('./'+p));if(n!==180)assert.ok(m.icons.some(i=>i.src===p));}
  }

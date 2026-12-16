@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -21,8 +24,8 @@ test('date field label can shrink within a grid and remains a real date input',(
   assert.match(css,/body\[data-role="parent"\] #settings-form \.child-settings label\s*\{\s*grid-template-columns:minmax\(0,1fr\)/);
   assert.match(css,/input\[type="date"\]::-webkit-date-and-time-value\s*\{\s*min-width:0;/);
 });
-test('release version and stylesheet cache match v3.40.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.40\.0'/);
-  assert.match(parent,/style\.css\?v=3\.40\.0/);
-  assert.match(read('sw.js'),/asobu-yasumu-v3-40-0-self-limit/);
+test('release version and stylesheet cache match the current version',()=>{
+  assert.match(notes,new RegExp(String.raw`APP_VERSION = 'v${versionPattern}'`));
+  assert.match(parent,new RegExp(String.raw`style\.css\?v=${versionPattern}`));
+  assert.match(read('sw.js'),new RegExp('asobu-yasumu-v'+releaseVersion.replaceAll('.','-')+'-'));
 });

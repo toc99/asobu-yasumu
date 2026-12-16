@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -30,10 +33,10 @@ test('Firestore XP credit matches the approval record and supports old cached cl
   assert.match(rules,/next\.diff\(prev\)\.affectedKeys\(\)\.hasOnly\(\['status','reviewedAt','reviewedBy','awardedXp'\]\)/);
 });
 
-test('release notes and service worker identify v3.40.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.40\.0'/);
+test('release notes and service worker identify the current version',()=>{
+  assert.match(notes,new RegExp(String.raw`APP_VERSION = 'v${versionPattern}'`));
   assert.match(notes,/version:'v3\.19\.2',title:'6件目以降/);
-  assert.match(sw,/asobu-yasumu-v3-40-0-self-limit/);
+  assert.match(sw,new RegExp('asobu-yasumu-v'+releaseVersion.replaceAll('.','-')+'-'));
   for(const f of ['index.html','parent.html','app.js'])
-    assert.match(read(f),/3\.40\.0/);
+    assert.match(read(f),new RegExp(String.raw`${versionPattern}`));
 });

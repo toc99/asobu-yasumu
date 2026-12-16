@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -42,7 +45,7 @@ test('monitor is written independently and collector only reads bounded local da
  assert.match(ui,/onSnapshot\(monitorRef/);
  assert.match(ui,/includeMetadataChanges:true/);
  for(const id of ['connection','host','version','last','uptime','speakers','rate','wifi','watchdog','recovery','temp','memory','disk','events','delivery','counts','note'])assert.ok(html.includes('id="gh-monitor-'+id+'"'),id);
- assert.match(sw,/google-home-monitor\.js\?v=3\.40\.0/);
+ assert.match(sw,new RegExp(String.raw`google-home-monitor\.js\?v=${versionPattern}`));
  assert.match(collector,/os\.replace\(temp,OUT\)/);assert.match(collector,/home-wifi-watchdog\.service/);
  assert.doesNotMatch(collector,/rfkill|networkctl|netplan|systemctl','restart/);
  const candidates=process.env.ASOBU_TEST_PYTHON

@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -77,11 +80,11 @@ test('migration is unnecessary and original ticket creation remains compatible',
   assert.match(source,/dbApi\.orderBy\('createdAt','desc'\)/);
 });
 
-test('release, navigation and PWA cache agree on v3.40.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.40\.0'/);
-  assert.match(child,/v3\.40\.0/);
-  assert.match(parent,/v3\.40\.0/);
-  assert.match(app,/feedback\.js\?v=3\.40\.0/);
-  assert.match(file('sw.js'),/asobu-yasumu-v3-40-0-self-limit/);
+test('release, navigation and PWA cache agree on the current version',()=>{
+  assert.match(notes,new RegExp(String.raw`APP_VERSION = 'v${versionPattern}'`));
+  assert.match(child,new RegExp(String.raw`v${versionPattern}`));
+  assert.match(parent,new RegExp(String.raw`v${versionPattern}`));
+  assert.match(app,new RegExp(String.raw`feedback\.js\?v=${versionPattern}`));
+  assert.match(file('sw.js'),new RegExp('asobu-yasumu-v'+releaseVersion.replaceAll('.','-')+'-'));
   assert.match(style,/ui-primary-nav\.parent-nav\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
 });

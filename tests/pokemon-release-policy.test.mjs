@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -31,5 +34,5 @@ test('manual selection wired to confirmation and transaction, penalty stays one'
  assert.match(app,/data-pokemon-release-count/);
  assert.match(app,/count:selected.length/);
  assert.match(parent,/所持ポケモンから1〜5匹/);
- assert.match(sw,/pokemon-release-policy\.js\?v=3\.40\.0/);
+ assert.match(sw,new RegExp(String.raw`pokemon-release-policy\.js\?v=${versionPattern}`));
 });

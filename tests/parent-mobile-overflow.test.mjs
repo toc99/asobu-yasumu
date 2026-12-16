@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -21,10 +24,10 @@ test('dynamic rest-exception buttons and dashboard content may wrap',()=>{
   assert.match(css,/body\[data-role="parent"\]\s+\.ui-dashboard-alert p\s*\{\s*overflow-wrap:anywhere;\s*white-space:normal;/);
   assert.match(app,/data-rest-exception-grant/);
 });
-test('app, manifest, release note and service worker use v3.40.0',()=>{
-  assert.match(notes,/APP_VERSION = 'v3\.40\.0'/);
-  assert.match(parent,/style\.css\?v=3\.40\.0/);
-  assert.match(kid,/style\.css\?v=3\.40\.0/);
-  assert.match(app,/release-notes\.js\?v=3\.40\.0/);
-  assert.match(sw,/asobu-yasumu-v3-40-0-self-limit/);
+test('app, manifest, release note and service worker use the current version',()=>{
+  assert.match(notes,new RegExp(String.raw`APP_VERSION = 'v${versionPattern}'`));
+  assert.match(parent,new RegExp(String.raw`style\.css\?v=${versionPattern}`));
+  assert.match(kid,new RegExp(String.raw`style\.css\?v=${versionPattern}`));
+  assert.match(app,new RegExp(String.raw`release-notes\.js\?v=${versionPattern}`));
+  assert.match(sw,new RegExp('asobu-yasumu-v'+releaseVersion.replaceAll('.','-')+'-'));
 });

@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -27,7 +30,7 @@ test('approval, feedback and audit render the verified actor UID without changin
   assert.match(read('feedback.js'),/parentName\(m.authorUid\)/);
   assert.match(read('app.js'),/parentName:actorUid=>parentDisplayName\(parentIdentities,actorUid\)/);
   assert.doesNotMatch(read('feedback.js'),/parentName\(m.authorUid,/);
-  assert.match(read('sw.js'),/parent-identities\.js\?v=3\.40\.0/);
+  assert.match(read('sw.js'),new RegExp(String.raw`parent-identities\.js\?v=${versionPattern}`));
 });
 
 test('feedback account labels are independent of activation date or message timestamp',()=>{

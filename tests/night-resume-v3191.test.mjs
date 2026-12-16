@@ -1,3 +1,6 @@
+import {APP_VERSION} from '../release-notes.js';
+const releaseVersion=APP_VERSION.slice(1);
+const versionPattern=releaseVersion.replaceAll('.','\\.');
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -24,7 +27,7 @@ test('night resume keeps audit, morning-only and anti-shortening validation',()=
 });
 test('both app entry points are versioned and release notes are updated',()=>{
   for(const path of ['../index.html','../parent.html','../sw.js']){
-    assert.match(read(path),/3\.40\.0/);
+    assert.match(read(path),new RegExp(String.raw`${versionPattern}`));
   }
-  assert.match(notes,/APP_VERSION = 'v3\.40\.0'/);
+  assert.match(notes,new RegExp(String.raw`APP_VERSION = 'v${versionPattern}'`));
 });
