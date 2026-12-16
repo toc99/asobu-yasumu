@@ -99,16 +99,44 @@ else{
   await assertFails(updateDoc(p,{selfLimitMode:'bounded',updatedAt:serverTimestamp()}));
   const control='v340-voice-self-direct-control';
   await seed(control,{...base,selfLimitByDay:{}});
+  console.log('[voice-self-limit] valid direct start with empty day map');
   await assertSucceeds(updateDoc(ref(db,control,'profiles','older'),directStart()));
   const allowed='v340-voice-self-allowed';
   await seed(allowed,{...base,dailyPlayUsage:{day,usedMs:10*MIN}});
+  console.log('[voice-self-limit] valid start with remaining quota');
   await assertSucceeds((await ops(allowed)).startPlay('older','sw2'));
   const ending='v340-voice-self-end',now=Date.now();
   await seed(ending,{...base,activeStart:now-MIN,deviceId:'sw1',startedAt:Timestamp.fromMillis(now-MIN)});
+  console.log('[voice-self-limit] valid final stop after exceeding quota');
   await assertSucceeds((await ops(ending)).endPlay('older'));
   const ended=(await getDocFromServer(ref(db,ending,'profiles','older'))).data();
   assert.equal(ended.activeStart,0);assert.ok(ended.dailyPlayUsage.usedMs>=46*MIN);
   assert.equal(ended.selfLimitByDay[slot].minutes,45);
+ });
+ test('voice with standing and dated limits honors penalty, allows remaining quota and finishes',async()=>{
+  const day=daily.videoDayIndex(Date.now()),slot=day%2===0?'even':'odd';
+  const base={playMode:'daily',dailyLimitMinutes:60,dailyPlayUsage:{day,usedMs:10*MIN},
+   dailyPlayPause:daily.videoDailyPauseReset(),dailyRewardCursor:day,dailyRewardFromDay:day,
+   dailyRewardHistory:{[String(day-1)]:{nextPenaltyMinutes:10}},selfLimitMode:'tighten-only',
+   selfLimitSchedule:{fromDay:day,minutes:40,previousMinutes:null},selfLimitByDay:{[slot]:{day,minutes:30}}};
+  const h='v340-voice-both-plans';await seed(h,base);
+  console.log('[voice-self-limit] both plans plus penalty, start video');
+  await assertSucceeds((await ops(h)).startVideo('older'));
+  const p=(await getDocFromServer(ref(db,h,'profiles','older'))).data();
+  assert.ok(p.videoStartedAt);assert.equal(p.selfLimitByDay[slot].minutes,30);
+  const full='v340-voice-both-full';await seed(full,{...base,dailyPlayUsage:{day,usedMs:30*MIN}});
+  await assert.rejects((await ops(full)).startPlay('older','sw2'),/使い切り/);
+  await assertFails(updateDoc(ref(db,full,'profiles','older'),{activeStart:Date.now(),deviceId:'sw1',startedAt:serverTimestamp(),endedAt:null,
+   videoStartedAt:null,videoDurationMinutes:0,pauseStartedAt:null,pauseCount:0,pauseTotalMs:0,
+   dailyPlayUsage:{day,usedMs:30*MIN},dailyPlayPause:daily.videoDailyPauseReset(),
+   dailyVideoUsage:{day,usedMs:0},videoDailyPause:daily.videoDailyPauseReset(),updatedAt:serverTimestamp()}));
+  const ending='v340-voice-both-end',now=Date.now();
+  await seed(ending,{...base,dailyPlayUsage:{day,usedMs:30*MIN},videoStartedAt:Timestamp.fromMillis(now-MIN),videoDurationMinutes:30});
+  console.log('[voice-self-limit] both plans plus penalty, final video stop');
+  await assertSucceeds((await ops(ending)).stopVideo('older'));
+  const ended=(await getDocFromServer(ref(db,ending,'profiles','older'))).data();
+  assert.equal(ended.videoStartedAt,null);assert.ok(ended.dailyPlayUsage.usedMs>=31*MIN);
+  assert.equal(ended.selfLimitSchedule.minutes,40);assert.equal(ended.selfLimitByDay[slot].minutes,30);
  });
  test('bridge history query requires enabled child, JST day and bounded limit',async()=>{
   const h='v338-voice-history',now=Date.now(),start=daily.videoDayStart(now);
