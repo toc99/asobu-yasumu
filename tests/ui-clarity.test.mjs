@@ -57,13 +57,22 @@ test('backup tools clearly distinguish private full export and minimal activity 
   assert.match(parent,/活動実績JSONには氏名・生年月日を含みません/);
 });
 
-test('release and service worker use the same v3.40.0',()=>{
-  assert.match(release,/APP_VERSION = 'v3\.40\.0'/);
-  assert.match(kid,/v3\.40\.0/);
-  assert.match(parent,/v3\.40\.0/);
-  assert.match(sw,/asobu-yasumu-v3-40-0-self-limit/);
-  assert.match(sw,/style\.css\?v=3\.40\.0/);
-  assert.match(sw,/app\.js\?v=3\.40\.0/);
+test('release, both entry pages and service worker share the current version',()=>{
+  const match=release.match(/export const APP_VERSION = 'v(\d+\.\d+\.\d+)';/);
+  assert.ok(match,'semantic APP_VERSION is present');
+  const version=match[1], label='v'+version;
+  const latest=release.match(/Object\.freeze\(\[\s*\{\s*version:'([^']+)'/);
+  assert.equal(latest?.[1],label,'first release note matches APP_VERSION');
+  for(const html of [kid,parent]){
+    assert.ok(html.includes('class="app-version">'+label+'</span>'),'visible version matches');
+    assert.ok(html.includes('app.js?v='+version+'"'),'entry script version matches');
+    assert.ok(html.includes('style.css?v='+version+'"'),'stylesheet version matches');
+  }
+  const cache=sw.match(/const CACHE='([^']+)'/);
+  assert.ok(cache?.[1].startsWith('asobu-yasumu-v'+version.replaceAll('.','-')+'-'),'cache version matches');
+  for(const asset of ['style.css','app.js','release-notes.js']){
+    assert.ok(sw.includes("'./"+asset+'?v='+version+"'"),'cached asset matches '+asset);
+  }
 });
 
 test('records tab prioritizes play history over release notes',()=>{
