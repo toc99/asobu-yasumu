@@ -33,7 +33,8 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{sk
  }
  test('own tightening, immutable audit, no usage reset, parent release',async()=>{
   const h='self-limit-own';await seed(h);
-  await assertSucceeds(save(h,'older',90));await assertSucceeds(save(h,'older',60));
+  console.log('[self-limit] first day save');await assertSucceeds(save(h,'older',90));
+  console.log('[self-limit] tighten existing day');await assertSucceeds(save(h,'older',60));
   for(const v of [80,null,29,121])await assertFails(raw(h,'older',v));
   await assertFails(raw(h,'older',45,{log:false}));
   await assertFails(raw(h,'older',45,{extra:{dailyPlayUsage:{day:today(),usedMs:0}}}));
@@ -47,8 +48,9 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{sk
   for(const uid of ['younger','shared','outsider'])await assertFails(raw(h,uid,60));
   await assertFails(api.updateDoc(ref(db('older'),h,'profiles','older'),{selfLimitMode:'bounded',updatedAt:api.serverTimestamp()}));
   await assertFails(api.updateDoc(ref(db('older'),h,'members','older'),{childId:'younger'}));
-  await assertSucceeds(save(h,'parent','bounded',{action:'mode',day:-1}));
-  await assertSucceeds(save(h,'older',60));await assertSucceeds(save(h,'older',90));
+  console.log('[self-limit] parent grants bounded mode');await assertSucceeds(save(h,'parent','bounded',{action:'mode',day:-1}));
+  console.log('[self-limit] bounded initial day');await assertSucceeds(save(h,'older',60));
+  console.log('[self-limit] bounded extension');await assertSucceeds(save(h,'older',90));
   await assertSucceeds(save(h,'parent','parent-only',{action:'mode',day:-1}));
   await assertFails(raw(h,'older',45));
   assert.equal(selfLimitAt((await api.getDoc(ref(db('older'),h,'profiles','older'))).data(),today()),90);
@@ -63,10 +65,31 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{sk
   await assert.rejects(save(h,'older',80,{action:'schedule',day:today()+1}));
   await assertSucceeds(save(h,'parent',null,{action:'schedule',day:today()+1}));
  });
+ test('day change rejects both slots, wrong slot, forged audit and extra protected fields',async()=>{
+  const h='self-limit-day-integrity';await seed(h);
+  const d=db('older'),p=ref(d,h,'profiles','older'),day=today();
+  const current=selfLimitSlot(day),next=selfLimitSlot(day+1);
+  for(const variant of ['both','wrong-slot','forged-audit','schedule']) {
+   const log=api.doc(api.collection(d,'households',h,'selfLimitAudit'));
+   const patch={selfLimitByDay:{[current]:{day,minutes:60}},selfLimitAuditId:log.id,updatedAt:api.serverTimestamp()};
+   if(variant==='both')patch.selfLimitByDay[next]={day:day+1,minutes:60};
+   if(variant==='wrong-slot')patch.selfLimitByDay={[next]:{day,minutes:60}};
+   if(variant==='schedule')patch.selfLimitSchedule={fromDay:day+1,minutes:60,previousMinutes:null};
+   const batch=api.writeBatch(d);
+   batch.update(p,patch);
+   batch.set(log,{childId:'older',actorUid:'older',actorRole:'kid',action:'day',day,before:null,after:variant==='forged-audit'?59:60,createdAt:api.serverTimestamp()});
+   await assertFails(batch.commit());
+  }
+  console.log('[self-limit] valid single-slot control');
+  await assertSucceeds(save(h,'older',60));
+  const logs=await api.getDocs(api.collection(db('parent'),'households',h,'selfLimitAudit'));
+  assert.equal(logs.size,1);
+ });
  test('day scope and active state',async()=>{
   const h='self-limit-day';await seed(h);
   await assertFails(raw(h,'older',60,{day:today()-1}));await assertFails(raw(h,'older',60,{day:today()+2}));
-  await assertSucceeds(save(h,'older',15,{day:today()+1}));await assertSucceeds(save(h,'older',60));
+  console.log('[self-limit] tomorrow slot');await assertSucceeds(save(h,'older',15,{day:today()+1}));
+  console.log('[self-limit] today slot');await assertSucceeds(save(h,'older',60));
   const p=(await api.getDoc(ref(db('older'),h,'profiles','older'))).data();
   assert.equal(selfLimitAt(p,today()),60);assert.equal(selfLimitAt(p,today()+1),15);
   for(const [id,patch] of [['game',{activeStart:Date.now()}],['video',{videoStartedAt:api.Timestamp.now()}],['paused',{pauseStartedAt:api.Timestamp.now()}],['cycle',{playMode:'cycle'}]]){

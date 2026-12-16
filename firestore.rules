@@ -1128,23 +1128,42 @@ service cloud.firestore {
           && (isParent(h) || (selfLimitOwn(h,id) &&
              (selfLimitMode(p)=='bounded' || (selfLimitMode(p)=='tighten-only' && (before==null || after<=before))))));
     }
-    function validSelfLimitDay(h,id,p,n,day,today) {
-      let slot=selfLimitSlot(day);
+    // Read the changed slot once. Validate its stored day against server JST.
+    // Keep role and date computations out of nested OR branches.
+    function validSelfLimitDayValue(role,p,day,today,before,after) {
+      let standing=selfLimitStanding(p,day);
+      let usage=p.get('dailyPlayUsage',{});
+      let cap=day==today?dailyEffectiveLimit(p,today):p.dailyLimitMinutes;
+      return (role=='parent' && after==null) ||
+        (after is int && after>=1 && after<=cap
+          && (day!=today || usage.get('day',-1)!=today || after*60000>=usage.get('usedMs',0))
+          && (role=='parent' || selfLimitMode(p)=='bounded' ||
+            (selfLimitMode(p)=='tighten-only' && (before==null || after<=before)
+              && (standing==null || after<=standing))));
+    }
+    function validSelfLimitDay(h,id,role,changed) {
+      let p=resource.data;
+      let n=request.resource.data;
+      let today=rewardDayOfRequest();
       let entries=n.get('selfLimitByDay',{});
+      let old=p.get('selfLimitByDay',{});
+      let slot=entries.diff(old).affectedKeys().hasAny(['even'])?'even':'odd';
       let e=entries.get(slot,{});
-      let before=selfLimitAt(p,day);
+      let day=e.get('day',-1);
+      let before=old.get(slot,{}).get('day',-1)==day?old.get(slot,{}).get('minutes',null):null;
       let after=e.get('minutes',null);
-      return n.diff(p).affectedKeys().hasOnly(['selfLimitByDay','selfLimitAuditId','updatedAt'])
+      return changed.hasOnly(['selfLimitByDay','selfLimitAuditId','updatedAt'])
+        && n.updatedAt==request.time
         && dailyMode(p)&&dailyConfigured(p)&&dailyRewardReady(p)&&!dailyActive(p)
         && p.get('pauseStartedAt',null)==null
         && entries.keys().hasOnly(['even','odd'])
-        && entries.diff(p.get('selfLimitByDay',{})).affectedKeys().hasOnly([slot])
+        && entries.diff(old).affectedKeys().hasOnly([slot])
         && e.keys().hasAll(['day','minutes']) && e.keys().hasOnly(['day','minutes'])
-        && e.day==day && before!=after
-        && validSelfLimitMinutes(h,id,p,day,today,before,after)
-        && (isParent(h)||selfLimitMode(p)!='tighten-only'||selfLimitStanding(p,day)==null
-          || (after is int && after<=selfLimitStanding(p,day)))
-        && validSelfLimitLog(h,p,n,selfLimitLog(h,id,'day',day,before,after));
+        && day is int && day in [today,today+1] && slot==selfLimitSlot(day)
+        && before!=after
+        && validSelfLimitDayValue(role,p,day,today,before,after)
+        && validSelfLimitLog(h,p,n,{'childId':id,'actorUid':request.auth.uid,'actorRole':role,
+          'action':'day','day':day,'before':before,'after':after,'createdAt':request.time});
     }
     // Route by operation and role before invoking expensive validators.
     function validMemberProfileWrite(h,playerId,role,changed) {
@@ -1190,16 +1209,12 @@ service cloud.firestore {
       let changed=request.resource.data.diff(resource.data).affectedKeys();
       let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
       return id in ['older','younger'] &&
-        (changed.hasAny(selfLimitFields()) ? validSelfLimitUpdate(h,id)
+        (changed.hasAny(['selfLimitByDay'])
+          ? ((role=='parent' || (role=='kid' && get(memberPath(h)).data.get('childId','')==id))
+              && validSelfLimitDay(h,id,role,changed))
+          : changed.hasAny(selfLimitFields()) ? validSelfLimitUpdate(h,id)
           : role in ['parent','kid'] ? validMemberProfileWrite(h,id,role,changed)
           : validVoiceTimerUpdate(h,id));
-    }
-    function validSelfLimitDayChange(h,id,p,n,today) {
-      let slot=selfLimitSlot(today);
-      let entries=n.get('selfLimitByDay',{});
-      return entries.diff(p.get('selfLimitByDay',{})).affectedKeys().hasAny([slot])
-        ? validSelfLimitDay(h,id,p,n,today,today)
-        : validSelfLimitDay(h,id,p,n,today+1,today);
     }
     function validMemberCycleSession(h,sid) {
       return !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
@@ -1244,7 +1259,7 @@ service cloud.firestore {
       return (isParent(h)||selfLimitOwn(h,id)) && n.updatedAt==request.time
         && (changed.hasAny(['selfLimitMode']) ? validSelfLimitMode(h,id,p,n)
           : changed.hasAny(['selfLimitSchedule']) ? validSelfLimitSchedule(h,id,p,n,today)
-          : changed.hasAny(['selfLimitByDay']) ? validSelfLimitDayChange(h,id,p,n,today) : false);
+          : false);
     }
     function validSelfLimitAuditCreate(h,logId) {
       let d=request.resource.data;
