@@ -966,9 +966,11 @@ service cloud.firestore {
       let used=resumeDayValue(p.get('dailyVideoUsage',{}),day);
       let c=dailyVideoConfigured(h);
       let total=previous+increment;
-      return c is int&&c>=1&&c<=240
-        && total is int&&total>=0&&total<=86400000
-        && n.get('videoDailyPause',{})=={'day':day,'usedMs':total}
+      let m=n.get('videoDailyPause',{});
+      return p.activeStart==0&&c is int&&c>=1&&c<=240
+        && m is map&&m.get('day',null) is int&&m.get('usedMs',null) is int
+        && total>=0&&total<=86400000
+        && m=={'day':day,'usedMs':total}
         && used+resumeCharge(start,boundary,elapsed,p.pauseStartedAt.toMillis(),dayPause)<c*60000;
     }
     function validDailyResumeLedgers(h,p,n,now,day,end,started) {
