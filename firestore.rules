@@ -1057,6 +1057,11 @@ service cloud.firestore {
       let activeEnd=paused is timestamp?videoMin(end,paused.toMillis()):end;
       return dailyActive(p)?videoMax(0,activeEnd-videoMax(start,dailyStart(p))-dailyPauseToday(p,start)):0;
     }
+    function dailyRewardBonus(p,day,eligible,used,limit) {
+      let from=p.get('dailyBonusFromDay',0);
+      return eligible&&from is int&&from>0&&day>=from
+        ? (used*2<=limit*60000?10:used*4<=limit*60000*3?5:0):0;
+    }
     function dailyRewardRecord(p,day) {
       let at=day*86400000-32400000;
       let active=dailyRewardActivePart(p,day);
@@ -1066,10 +1071,16 @@ service cloud.firestore {
       let limit=p.dailyLimitMinutes-penalty;
       let enabled=p.get('dailyPenaltyEnabled',false)==true;
       let eligible=day>=p.dailyRewardFromDay&&used<=limit*60000;
-      return enabled||penalty>0?
-        {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible,'baseLimitMinutes':p.dailyLimitMinutes,
-          'penaltyMinutes':penalty,'nextPenaltyMinutes':enabled?dailyNextPenalty(used,limit,p.dailyLimitMinutes):0}:
-        {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible};
+      let bonus=dailyRewardBonus(p,day,eligible,used,limit);
+      return bonus>0?
+        (enabled||penalty>0?
+          {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible,'bonusXp':bonus,'baseLimitMinutes':p.dailyLimitMinutes,
+           'penaltyMinutes':penalty,'nextPenaltyMinutes':enabled?dailyNextPenalty(used,limit,p.dailyLimitMinutes):0}:
+          {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible,'bonusXp':bonus}):
+        (enabled||penalty>0?
+          {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible,'baseLimitMinutes':p.dailyLimitMinutes,
+           'penaltyMinutes':penalty,'nextPenaltyMinutes':enabled?dailyNextPenalty(used,limit,p.dailyLimitMinutes):0}:
+          {'usedMs':used,'videoMs':video,'limitMinutes':limit,'eligible':eligible});
     }
     function dailyRewardAdvance() {
       let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
@@ -1087,8 +1098,9 @@ service cloud.firestore {
     function dailyRewardParentChange() {
       let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
       let entering=!dailyMode(p)&&dailyMode(n);
-      return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes','dailyPenaltyEnabled','dailyPenaltyWaivedDay']))
+      return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes','dailyPenaltyEnabled','dailyPenaltyWaivedDay','dailyBonusFromDay']))
         &&n.get('dailyPenaltyEnabled',false) is bool
+        &&(!n.diff(p).affectedKeys().hasAny(['dailyBonusFromDay']) || (n.get('dailyBonusFromDay',0) is int && n.get('dailyBonusFromDay',0) in [0,today+1]))
         &&(!n.diff(p).affectedKeys().hasAny(['dailyPenaltyWaivedDay']) || (dailyMode(p)&&dailyMode(n)&&n.dailyPenaltyWaivedDay==today&&dailyPenaltyForDay(p,today)>0
           &&n.diff(p).affectedKeys().hasOnly(['dailyPenaltyWaivedDay','updatedAt'])&&n.updatedAt==request.time))
         &&(entering?(n.dailyRewardCursor==today&&n.dailyRewardFromDay==today+1
@@ -1110,10 +1122,11 @@ service cloud.firestore {
       let p=get(profilePath(h,d.childId)).data;
       let n=getAfter(profilePath(h,d.childId)).data;
       let record=p.get('dailyRewardHistory',{}).get(string(d.dayIndex),{});
-      return d.keys().hasOnly(['childId','dayIndex','claimedBy','claimedAt','kind','catalogVersion','pokemonNo','limitMinutes','usedMs','videoMs'])
+      return d.keys().hasOnly(['childId','dayIndex','claimedBy','claimedAt','kind','catalogVersion','pokemonNo','limitMinutes','usedMs','videoMs','bonusXp'])
         &&d.childId in ['older','younger']&&d.dayIndex is int&&d.dayIndex>=rewardDayOfRequest()-7&&d.dayIndex<rewardDayOfRequest()
         &&rid==d.childId+'_'+string(d.dayIndex)&&d.claimedBy==request.auth.uid&&d.claimedAt==request.time
         &&record.get('eligible',false)==true&&d.limitMinutes==record.limitMinutes&&d.usedMs==record.usedMs&&d.videoMs==record.videoMs
+        &&d.get('bonusXp',0) in [0,5,10]&&d.get('bonusXp',0)==record.get('bonusXp',0)
         &&d.usedMs<=d.limitMinutes*60000&&d.catalogVersion==3&&d.pokemonNo is int&&d.pokemonNo>=1&&d.pokemonNo<=1025
         &&!dailyActive(p)&&p.get('rewardSuspendedUntil',0)<=request.time.toMillis()
         &&n.dailyRewardLastClaimDay==d.dayIndex&&n.updatedAt==request.time
@@ -1254,6 +1267,7 @@ service cloud.firestore {
       let changed=request.resource.data.diff(resource.data).affectedKeys();
       let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
       return id in ['older','younger'] &&
+        (!changed.hasAny(['dailyBonusFromDay']) || role=='parent') &&
         (changed.hasAny(['selfLimitByDay'])
           ? ((role=='parent' || (role=='kid' && get(memberPath(h)).data.get('childId','')==id))
               && validSelfLimitDay(h,id,role,changed))
@@ -1607,18 +1621,19 @@ service cloud.firestore {
           && n.seen.get(k,false) == true
           && n.get('buddyId','') == p.get('buddyId','')
           && n.get('evolutionLog',{}) == p.get('evolutionLog',{})
-          && (r.kind=='daily_limit_completed'?kidInventoryGameXp(p,n):
+          && (r.kind=='daily_limit_completed'?kidInventoryRewardXp(p,n,5+r.get('bonusXp',0)):
               ((n.get('experience',{}) == p.get('experience',{})
                && n.get('bankedXp',0) == p.get('bankedXp',0))
               || (r.kind == 'rest_completed' && kidInventoryGameXp(p,n))))));
     }
-    function kidInventoryGameXp(p,n) {
+    function kidInventoryGameXp(p,n) { return kidInventoryRewardXp(p,n,5); }
+    function kidInventoryRewardXp(p,n,amount) {
       let b = p.get('buddyId','');
       let xp = p.get('experience',{});
       let bank = p.get('bankedXp',0);
-      let total = xp.get(b,0) + bank + 5;
+      let total = xp.get(b,0) + bank + amount;
       return (b == '' && n.get('experience',{}) == xp
-          && n.get('bankedXp',0) == (bank+5>1980?1980:bank+5))
+          && n.get('bankedXp',0) == (bank+amount>1980?1980:bank+amount))
         || (b != '' && b in p.owned.values()
           && n.get('experience',{}).diff(xp).affectedKeys().hasOnly([b])
           && n.get('experience',{}).get(b,0) == (total>1980?1980:total)

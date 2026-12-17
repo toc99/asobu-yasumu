@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyPenaltyAmount,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayRemaining,dailyPenaltyPreview,dailyRewardInit,dailyRewardAdvance,dailyRewardDayRecord,dailyRewardCandidates,videoDayIndex,videoDailyPauseReset} from '../video-cycle-policy.js';
+import {dailyPenaltyAmount,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayRemaining,dailyPenaltyPreview,dailyRewardInit,dailyRewardAdvance,dailyRewardDayRecord,dailyRewardCandidates,dailyRewardXp,dailyTimeBonusXp,videoDayIndex,videoDailyPauseReset} from '../video-cycle-policy.js';
 const MIN=60000,DAY=86400000,now=Date.parse('2026-12-07T12:00:00+09:00'),day=videoDayIndex(now),boundary=day*DAY-32400000,ts=t=>({toMillis:()=>t});
 const profile=(patch={})=>({playMode:'daily',dailyLimitMinutes:120,dailyRewardCursor:day-1,dailyRewardFromDay:day-10,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:0},dailyVideoUsage:{day:day-1,usedMs:0},dailyPlayPause:videoDailyPauseReset(),activeStart:0,...patch});
 const roll=(p,t=now)=>{for(let i=0;i<9;i++){const patch=dailyRewardAdvance(p,t);if(!patch)return p;p={...p,...patch};}throw Error('too many rollovers');};
@@ -67,4 +67,33 @@ test('repeated excess uses adjusted limit; waiver, OFF and lower base do not rew
  assert.equal(dailyPenaltyMinutes({...p,dailyPenaltyEnabled:false},now),15);
  assert.equal(dailyPenaltyMinutes({...p,playMode:'cycle'},now),0);
  assert.equal(p.dailyRewardHistory[day-1].limitMinutes,120);
+});
+
+test('time bonus thresholds use exact milliseconds',()=>{
+ for(const [used,bonus] of [[0,10],[60*MIN,10],[60*MIN+1,5],[90*MIN,5],[90*MIN+1,0],[120*MIN,0],[120*MIN+1,0]]){
+  assert.equal(dailyTimeBonusXp(used,120),bonus);
+  const p=roll(profile({dailyBonusFromDay:day-1,dailyPlayUsage:{day:day-1,usedMs:used}}));
+  const record=p.dailyRewardHistory[day-1];
+  assert.equal(record.bonusXp??0,bonus);
+  assert.equal(dailyRewardXp(record),5+bonus);
+  assert.equal(record.eligible,used<=120*MIN);
+ }
+ assert.equal(dailyTimeBonusXp(0,0),0);
+ assert.equal(dailyRewardXp({}),5);
+});
+test('bonus starts on effective day and closed records survive disabling',()=>{
+ const old=roll(profile({dailyBonusFromDay:day}));
+ assert.equal(old.dailyRewardHistory[day-1].bonusXp,undefined);
+ const next=roll(old,now+DAY);
+ assert.equal(next.dailyRewardHistory[day].bonusXp,10);
+ const off=roll({...next,dailyBonusFromDay:0},now+2*DAY);
+ assert.equal(off.dailyRewardHistory[day].bonusXp,10);
+ assert.equal(off.dailyRewardHistory[day+1].bonusXp,undefined);
+ assert.equal(roll(profile({dailyBonusFromDay:day-1,dailyRewardFromDay:day})).dailyRewardHistory[day-1].bonusXp,undefined);
+});
+test('bonus uses adjusted parent limit, ignores self limit',()=>{
+ const p=roll(profile({dailyBonusFromDay:day-1,dailyPenaltyEnabled:true,dailyRewardHistory:{[day-2]:{nextPenaltyMinutes:20}},
+  dailyPlayUsage:{day:day-1,usedMs:65*MIN},selfLimitSchedule:{fromDay:day-2,minutes:70,previousMinutes:70}}));
+ assert.equal(p.dailyRewardHistory[day-1].limitMinutes,100);
+ assert.equal(p.dailyRewardHistory[day-1].bonusXp,5);
 });

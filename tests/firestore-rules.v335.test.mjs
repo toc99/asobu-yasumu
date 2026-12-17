@@ -194,6 +194,25 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertFails(claimDaily(h,day-1,{no:26}));
   await assertSucceeds(start(h));
  });
+ test('time bonus is parent-controlled, frozen and cannot be forged or double claimed',async()=>{
+  const h='v341-bonus',day=videoDayIndex(Date.now());
+  await seed(h,{dailyBonusFromDay:day-1,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:30*MIN},dailyVideoUsage:{day:day-1,usedMs:0}});
+  await seedRewardInventory(h);
+  await assertFails(updateDoc(ref(kid,h),{dailyBonusFromDay:0,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(ref(parent,h),{dailyBonusFromDay:0,updatedAt:serverTimestamp()}));
+  await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{[day-1]:{...p.dailyRewardHistory[day-1],bonusXp:5}}})));
+  await assertSucceeds(advanceReward(h));
+  assert.equal((await getDoc(ref(kid,h))).data().dailyRewardHistory[day-1].bonusXp,10);
+  await assertSucceeds(updateDoc(ref(parent,h),{dailyBonusFromDay:0,updatedAt:serverTimestamp()}));
+  await assertFails(claimDaily(h,day-1));
+  await assertFails(claimDaily(h,day-1,{xp:10,patch:{bonusXp:5}}));
+  await assertFails(claimDaily(h,day-1,{xp:20,patch:{bonusXp:10}}));
+  await assertSucceeds(claimDaily(h,day-1,{xp:15,patch:{bonusXp:10}}));
+  assert.equal((await getDoc(inv(kid,h))).data().bankedXp,15);
+  await assertFails(claimDaily(h,day-1,{xp:15,patch:{bonusXp:10},no:26}));
+  await assertFails(updateDoc(ref(parent,h),{dailyBonusFromDay:day,updatedAt:serverTimestamp()}));
+  await assertSucceeds(updateDoc(ref(parent,h),{dailyBonusFromDay:day+1,updatedAt:serverTimestamp()}));
+ });
  test('over-limit day is rejected; exact limit and immutable limit snapshot qualify',async()=>{
   const day=videoDayIndex(Date.now()),h='v336-over';
   await seed(h,{dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:60*MIN+1}});

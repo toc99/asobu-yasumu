@@ -1,23 +1,23 @@
 import {selfLimitCard,openSelfLimitDialog} from './self-limit-ui.js';
 import {saveSelfLimit} from './self-limit-store.js';
-import {createTimerPolicy} from './timer-policy.js?v=3.40.1';
-import {createTimerOperations} from './timer-operations.js?v=3.40.1';
+import {createTimerPolicy} from './timer-policy.js?v=3.41.0';
+import {createTimerOperations} from './timer-operations.js?v=3.41.0';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.40.1';
-import {effectivePausedMillis} from './pause-timing.js?v=3.40.1';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.40.1';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.40.1';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.40.1';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.40.1';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.40.1';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.40.1';
-import {setupFeedback} from './feedback.js?v=3.40.1';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.40.1';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.40.1';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.41.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.41.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.41.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.41.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.41.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.41.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.41.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.41.0';
+import {setupFeedback} from './feedback.js?v=3.41.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.41.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.41.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.40.1';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.41.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -945,7 +945,7 @@ function claimEligibility(id,now=Date.now()){
     const yesterday=rewardDayIndex(now)-1,record=p.dailyRewardHistory?.[String(yesterday)];
     if(model.rewards.some(r=>r.childId===id&&r.kind==='daily_limit_completed'&&r.dayIndex===yesterday))return {ok:false,label:'昨日のごほうびはゲット済み！'};
     if(record&&!record.eligible&&yesterday>=p.dailyRewardFromDay)return {ok:false,label:'昨日は上限を超えました。今日はまたチャレンジ！'};
-    return {ok:false,label:'1日の上限を守ったら、翌日にポケモン＋5 XP！'};
+    return {ok:false,label:p.dailyBonusFromDay>0?(p.dailyBonusFromDay>rewardDayIndex(now)?'時間ボーナスは明日の利用分から。上限を守るとポケモン＋5 XP！':'上限を守ってポケモン＋5 XP！ 残り25％で＋5、50％で＋10 XPのボーナス。'):'1日の上限を守ったら、翌日にポケモン＋5 XP！'};
   }
   if(candidates.length)return {ok:false,label:isDailyMode(p)?'報酬を受け取れる時刻まで待とう（利用枠内なら遊べます）':'おやすみを守ったらゲット！'};
   if(model.rewards.some(r=>r.childId===id&&r.kind==='rest_completed'&&Number(r.dayIndex)===rewardDayIndex(now)))
@@ -970,12 +970,12 @@ function rewardActionFor(id,now=Date.now()){
     const buttons=state.candidates.map(({day,session,record})=>{
       const label=gameRewardDateLabel(day,now);
       const text=junior?label+'の ポケモンを ゲット！':label+'のポケモンをゲット！';
-      if(record)return `<div class="daily-reward-card"><small>${safe(label)}：上限 ${record.limitMinutes}分 ／ 合計 ${safe(brief(record.usedMs))}<br>ゲーム ${safe(brief(Math.max(0,record.usedMs-record.videoMs)))} ／ 動画 ${safe(brief(record.videoMs))}<br>相棒 +5 XP</small><button class="btn pokemon-claim" data-daily-reward-claim="${id}:${day}" ${busy?'disabled':''}>${safe(text)}</button></div>`;
+      if(record)return `<div class="daily-reward-card"><small>${safe(label)}：上限 ${record.limitMinutes}分 ／ 合計 ${safe(brief(record.usedMs))}<br>ゲーム ${safe(brief(Math.max(0,record.usedMs-record.videoMs)))} ／ 動画 ${safe(brief(record.videoMs))}<br>残した時間 ${safe(brief(Math.max(0,record.limitMinutes*MIN-record.usedMs)))}<br>相棒 +${dailyRewardXp(record)} XP${record.bonusXp?"（時間ボーナス +"+record.bonusXp+" XP）":""}</small><button class="btn pokemon-claim" data-daily-reward-claim="${id}:${day}" ${busy?'disabled':''}>${safe(text)}</button></div>`;
       return `<button class="btn pokemon-claim" data-pokemon-claim="${id}:${day}:${safe(session.sid)}" ${busy?'disabled':''}>${safe(text)}</button>`;
     }).join('');
     return `<div class="pokemon-reward-action"><span>${caption}</span><div class="pokemon-reward-day-actions">${buttons}</div></div>`;
   }
-  if(isParentPage&&state.ok){const days=state.candidates.filter(c=>c.record);if(days.length)return `<div class="pokemon-reward-action"><span>🎁 日次上限のごほうび</span><small>${days.map(c=>safe(gameRewardDateLabel(c.day,now))+'：'+safe(brief(c.record.usedMs))+'／'+c.record.limitMinutes+'分（受取待ち）').join('<br>')}</small></div>`;}
+  if(isParentPage&&state.ok){const days=state.candidates.filter(c=>c.record);if(days.length)return `<div class="pokemon-reward-action"><span>🎁 日次上限のごほうび</span><small>${days.map(c=>safe(gameRewardDateLabel(c.day,now))+'：'+safe(brief(c.record.usedMs))+'／'+c.record.limitMinutes+'分／相棒 +'+dailyRewardXp(c.record)+' XP（受取待ち）').join('<br>')}</small></div>`;}
   return `<div class="pokemon-reward-action"><span>${caption}</span><small>${safe(stateLabel)}</small></div>`;
 }
 // v3.17.0: Self-reported forgotten starts are never penalized.
@@ -1362,14 +1362,14 @@ async function claimDailyLimitReward(id,day){
       const p=pSnap.data(),record=p.dailyRewardHistory?.[String(day)],today=rewardDayIndex();
       if(!record?.eligible||day>=today||day<today-7||record.usedMs>record.limitMinutes*MIN
           ||p.activeStart>0||videoStartedMillis(p)>0||rewardSuspended(p))throw Error('この日の報酬は受け取れません。');
-      const inventory=inventoryState(invSnap),no=chooseUniquePokemon(inventory,reward.id);
+      const inventory=inventoryState(invSnap),no=chooseUniquePokemon(inventory,reward.id),xp=dailyRewardXp(record);
       nextInventory(tx,invRef,inventory,{...inventory.owned,[String(no)]:reward.id},inventory.reserved,
-        {...inventory.seen,[String(no)]:true},buddyXpUpdate(inventory,BUDDY_XP_PER_GAME));
+        {...inventory.seen,[String(no)]:true},buddyXpUpdate(inventory,xp));
       tx.update(ref,{dailyRewardLastClaimDay:day,updatedAt:dbApi.serverTimestamp()});
       tx.set(reward,{childId:id,dayIndex:day,kind:'daily_limit_completed',catalogVersion:3,pokemonNo:no,
         limitMinutes:record.limitMinutes,usedMs:record.usedMs,videoMs:record.videoMs,
-        claimedBy:uid,claimedAt:dbApi.serverTimestamp()});
-      appendAudit(tx,'pokemon_claim',id,gameRewardDateLabel(day)+'・上限達成','ポケモン獲得＋相棒5 XP',reward.id);
+        ...(record.bonusXp?{bonusXp:record.bonusXp}:{}),claimedBy:uid,claimedAt:dbApi.serverTimestamp()});
+      appendAudit(tx,'pokemon_claim',id,gameRewardDateLabel(day)+'・上限達成','ポケモン獲得＋相棒'+xp+' XP',reward.id);
       return no;
     });
     announcePokemon(id,no);
@@ -2622,7 +2622,7 @@ async function recheckConnection(){
   })();
   try{return await reconnecting;}finally{reconnecting=null;}
 }
-function setSettingsForm(){if(!isParentPage)return;const hash=JSON.stringify({profiles:ids.map(i=>({name:model.profiles[i]?.name,birthDate:model.profiles[i]?.birthDate,gender:model.profiles[i]?.gender,playMode:model.profiles[i]?.playMode,dailyLimitMinutes:model.profiles[i]?.dailyLimitMinutes,dailyPenaltyEnabled:model.profiles[i]?.dailyPenaltyEnabled})),settings:model.settings});if(hash===lastSettingsHash)return;
+function setSettingsForm(){if(!isParentPage)return;const hash=JSON.stringify({profiles:ids.map(i=>({name:model.profiles[i]?.name,birthDate:model.profiles[i]?.birthDate,gender:model.profiles[i]?.gender,playMode:model.profiles[i]?.playMode,dailyLimitMinutes:model.profiles[i]?.dailyLimitMinutes,dailyPenaltyEnabled:model.profiles[i]?.dailyPenaltyEnabled,dailyBonusFromDay:model.profiles[i]?.dailyBonusFromDay})),settings:model.settings});if(hash===lastSettingsHash)return;
  if(document.activeElement?.closest?.('#settings-form'))return;
   for (const id of ids) {
     $('name-'+id).value=playerLabel(id);
@@ -2632,6 +2632,7 @@ function setSettingsForm(){if(!isParentPage)return;const hash=JSON.stringify({pr
     $('play-mode-'+id).value=isDailyMode(model.profiles[id])?'daily':'cycle';
     $('daily-play-limit-'+id).value=String(dailyPlayLimit(model.profiles[id])||120);
     $('daily-penalty-'+id).checked=model.profiles[id]?.dailyPenaltyEnabled===true;
+    $('daily-time-bonus-'+id).checked=Number(model.profiles[id]?.dailyBonusFromDay)>0;
   }
   $('video-limit').value=String(model.settings.videoLimitMinutes||30);
   $('allow-kid-pokedex-links').checked=model.settings.allowKidPokedexLinks===true;
@@ -3095,7 +3096,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
   const oldDesc=`夜間 ${oldPause.enabled?'ON':'OFF'} ${oldPause.start||'22:00'}〜${oldPause.end||'07:00'}／公式図鑑リンク${model.settings.allowKidPokedexLinks===true?'ON':'OFF'}`;
   const newDesc=`夜間 ${enabled?'ON':'OFF'} ${start}〜${end}／1日の動画上限${videoLimitMinutes}分／公式図鑑リンク${allowKidPokedexLinks?'ON':'OFF'}`;
 
-  const desired=ids.map(id=>({mode:$('play-mode-'+id).value,limit:Number($('daily-play-limit-'+id).value),penalty:$('daily-penalty-'+id).checked}));
+  const desired=ids.map(id=>({mode:$('play-mode-'+id).value,limit:Number($('daily-play-limit-'+id).value),penalty:$('daily-penalty-'+id).checked,bonus:$('daily-time-bonus-'+id).checked}));
   if(!desired.every(x=>['cycle','daily'].includes(x.mode)&&Number.isInteger(x.limit)&&x.limit>=1&&x.limit<=1440))throw Error('子どもごとの上限は1〜1440分で設定してください。');
   await Promise.all(ids.filter(id=>isDailyMode(model.profiles[id])).map(syncDailyRewardProfile));
   const before=await Promise.all(ids.map(id=>dbApi.getDocFromServer(refProfile(id))));
@@ -3117,6 +3118,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
       const p=fresh[i].data(),old=before[i].data(),cfg=desired[i];
       if(!p||(isDailyMode(p)?'daily':'cycle')!==(isDailyMode(old)?'daily':'cycle')||changes[i]&&(p.activeStart>0||videoStartedMillis(p)>0||stampMillis(p.updatedAt)!==stampMillis(old.updatedAt)))throw Error('利用状態が変わりました。最新状態を確認して設定し直してください。');
       const patch={name:names[i].slice(0,12),birthDate:births[i],gender:genders[i],playMode:cfg.mode,dailyLimitMinutes:cfg.limit,dailyPenaltyEnabled:cfg.penalty,updatedAt:dbApi.serverTimestamp()};
+      if(cfg.bonus!==(Number(p.dailyBonusFromDay)>0))patch.dailyBonusFromDay=cfg.bonus?videoDayIndex(now)+1:0;
       if(changes[i]){
         Object.assign(patch,{endedAt:null});
         if(cfg.mode==='daily')Object.assign(patch,dailyRewardInit(now,p.dailyRewardHistory),initialDailyUsage(rows,id,p,now),{dailyPlayPause:videoDailyPauseReset(),restStart:0,restUntil:0,restException:null,cycleUsedMs:0,cycleVideoUsedMs:0,pauseStartedAt:null,pauseTotalMs:0,pauseCount:0});
@@ -3124,7 +3126,7 @@ async function saveSettings(event){event.preventDefault();await runLocked(async(
       b.update(refProfile(id),patch);
     }
     b.set(refSettings(),{videoLimitMinutes,nightPause,allowKidPokedexLinks,updatedAt:dbApi.serverTimestamp()},{merge:true});
-    appendAudit(b,'settings_update','all',oldDesc,newDesc+'／'+desired.map((x,i)=>ids[i]+':'+x.mode+' '+x.limit+'分 削減'+(x.penalty?'ON':'OFF')).join('、'));
+    appendAudit(b,'settings_update','all',oldDesc,newDesc+'／'+desired.map((x,i)=>ids[i]+':'+x.mode+' '+x.limit+'分 削減'+(x.penalty?'ON':'OFF')+' 時間ボーナス'+(x.bonus?'ON':'OFF')).join('、'));
   });
   toast('設定を保存しました');
  });}
@@ -3197,7 +3199,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.40.1').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.41.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast,playerLabel});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});

@@ -171,6 +171,15 @@ export function dailyRewardInit(now,previous={}){
  const history=Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)>=cursor-DAILY_REWARD_DAYS&&Number(key)<cursor));
  return {dailyRewardCursor:cursor,dailyRewardFromDay:cursor+1,dailyRewardHistory:history};
 }
+// Compare the confirmed parental allowance using exact integer milliseconds.
+export function dailyTimeBonusXp(usedMs,limitMinutes){
+ if(!Number.isSafeInteger(usedMs)||usedMs<0||!Number.isInteger(limitMinutes)||limitMinutes<=0)return 0;
+ const limit=limitMinutes*MINUTE;
+ return usedMs*2<=limit?10:usedMs*4<=limit*3?5:0;
+}
+export function dailyRewardXp(record){
+ return 5+([5,10].includes(record?.bonusXp)?record.bonusXp:0);
+}
 export function dailyRewardDayRecord(p,day){
  const start=day*DAY-32400000,end=start+DAY;
  const videoStart=stamp(p.videoStartedAt),gameStart=Number(p.activeStart)||0,activeStart=gameStart||videoStart;
@@ -182,6 +191,9 @@ export function dailyRewardDayRecord(p,day){
  const videoMs=dailyVideoRecorded(p,start)+(videoStart>0&&!gameStart?active:0);
  const baseLimitMinutes=dailyPlayLimit(p),penaltyMinutes=penaltyForDay(p,day),limitMinutes=baseLimitMinutes-penaltyMinutes;
  const record={usedMs,videoMs,limitMinutes,eligible:day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
+ const from=p.dailyBonusFromDay;
+ const bonus=record.eligible&&Number.isInteger(from)&&from>0&&day>=from?dailyTimeBonusXp(usedMs,limitMinutes):0;
+ if(bonus>0)record.bonusXp=bonus;
  // Old records remain readable; include adjustment details only when relevant.
  if(p.dailyPenaltyEnabled===true||penaltyMinutes>0)Object.assign(record,{baseLimitMinutes,penaltyMinutes,
   nextPenaltyMinutes:p.dailyPenaltyEnabled===true?dailyPenaltyAmount(usedMs,limitMinutes,baseLimitMinutes):0});

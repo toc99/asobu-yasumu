@@ -51,6 +51,15 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('full reward claim integration req
   const inv=(await getDoc(ref(kid,h,'pokemonInventory','older'))).data();
   assert.equal(inv.experience.previous_reward,45);
  });
+ test('daily time bonus credits the current buddy and rejects inflated XP',async()=>{
+  const h='v341-buddy',today=videoDayIndex(Date.now());
+  const day=await seed(h,{daily:true,patch:{dailyRewardHistory:{[today-1]:{usedMs:0,videoMs:0,limitMinutes:120,eligible:true,bonusXp:10}}}});
+  await assertFails(claim(h,day,{daily:true,xp:20,rewardPatch:{bonusXp:10}}));
+  await assertSucceeds(claim(h,day,{daily:true,xp:15,rewardPatch:{bonusXp:10}}));
+  const inv=(await getDoc(ref(kid,h,'pokemonInventory','older'))).data();
+  assert.equal(inv.experience.previous_reward,55);
+  assert.equal(inv.experience.another_reward,10);
+ });
  test('legacy claim with banked XP and no buddy',async()=>{
   const h='v3371-bank',day=await seed(h,{withBuddy:false});
   await assertSucceeds(claim(h,day));
