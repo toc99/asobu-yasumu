@@ -81,15 +81,24 @@ export function historicalVideoUsage(rows,id,now){
 /* v3.35: combined per-child daily quota, JST and excluding pause time. */
 export const isDailyMode=p=>p?.playMode==='daily';
 export function dailyPlayLimit(p){const n=p?.dailyLimitMinutes;return Number.isInteger(n)&&n>=1&&n<=1440?n:0;}
-// v3.37: excess adjustment is capped, rounded up to whole minutes, and expires the next day.
+// After the grace period count the entire excess. No debt beyond the following JST day.
 export function dailyPenaltyAmount(usedMs,effectiveMinutes,baseMinutes){
  const excess=Math.max(0,usedMs-effectiveMinutes*MINUTE);
- return excess<=2*MINUTE?0:Math.min(Math.ceil(excess/MINUTE),Math.floor(baseMinutes/4),30);
+ return excess<=2*MINUTE?0:Math.min(Math.ceil(excess/MINUTE),baseMinutes);
 }
 function penaltyForDay(p,day){
  const prior=p?.dailyRewardHistory?.[String(day-1)];
  if(p?.dailyPenaltyWaivedDay===day)return 0;
- return Math.min(nonnegative(prior?.nextPenaltyMinutes),Math.floor(dailyPlayLimit(p)/4),30);
+ const minutes=Math.min(nonnegative(prior?.nextPenaltyMinutes),dailyPlayLimit(p));
+ return Math.max(0,minutes-reliefForDay(p,day));
+}
+function reliefForDay(p,day){
+ return p.dailyPenaltyRelief?.day===day?nonnegative(p.dailyPenaltyRelief.minutes):0;
+}
+export function dailyReliefPatch(p,now,minutes){
+ const day=videoDayIndex(now),amount=dailyPenaltyMinutes(p,now);
+ if(!Number.isInteger(minutes)||minutes<1||minutes>amount)throw Error('解除する分数を確認してください。');
+ return minutes===amount?{dailyPenaltyWaivedDay:day}:{dailyPenaltyRelief:{day,minutes:reliefForDay(p,day)+minutes}};
 }
 function effectiveForDay(p,day){return dailyPlayLimit(p)-penaltyForDay(p,day);}
 function projectedRewardProfile(p,now){
@@ -129,6 +138,23 @@ export function dailyPlayExcess(p,now){return isDailyMode(p)?Math.max(0,dailyPla
 export function dailyPenaltyPreview(p,now){
  return isDailyMode(p)&&p.dailyPenaltyEnabled===true
    ?dailyPenaltyAmount(dailyPlayUsed(p,now),dailyPlayEffectiveLimit(p,now),dailyPlayLimit(p)):0;
+}
+// Both the screen and spoken reminders project the same allowance if play stops now.
+export function dailyTomorrowPreview(p,now){
+ if(!isDailyMode(p))return null;
+ const base=dailyPlayLimit(p),deduction=dailyPenaltyPreview(p,now);
+ const self=selfLimitForDay(p,videoDayIndex(now)+1);
+ const minutes=Math.min(base-deduction,self??base);
+ const hours=Math.floor(minutes/60),rest=minutes%60;
+ const duration=(hours?hours+'時間':'')+(rest||!hours?rest+'分':'');
+ return {minutes,duration,deduction,selfLimited:minutes<base-deduction};
+}
+export function dailyOverrunMessage(p,now,threshold){
+ const alert='今日の時間を'+threshold+'分過ぎているよ。';
+ const end=threshold===30?'おうちの人と確認してね。':'今終わろう。';
+ if(!isDailyMode(p)||!p.dailyPenaltyEnabled||dailyPlayExcess(p,now)<=0)return alert+end;
+ const {minutes,duration}=dailyTomorrowPreview(p,now);
+ return alert+(minutes?'今終わると、明日あそべるのは'+duration+'だよ。':'明日あそべる時間は0分だよ。')+end;
 }
 function playAsVideo(p){
  return {...p,videoStartedAt:p?.videoStartedAt||{toMillis:()=>Number(p?.activeStart)||0},
@@ -190,7 +216,7 @@ export function dailyRewardDayRecord(p,day){
  const usedMs=dailyPlayRecorded(p,start)+active;
  const videoMs=dailyVideoRecorded(p,start)+(videoStart>0&&!gameStart?active:0);
  const baseLimitMinutes=dailyPlayLimit(p),penaltyMinutes=penaltyForDay(p,day),limitMinutes=baseLimitMinutes-penaltyMinutes;
- const record={usedMs,videoMs,limitMinutes,eligible:day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
+ const record={usedMs,videoMs,limitMinutes,eligible:limitMinutes>0&&day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
  const from=p.dailyBonusFromDay;
  const bonus=record.eligible&&Number.isInteger(from)&&from>0&&day>=from?dailyTimeBonusXp(usedMs,limitMinutes):0;
  if(bonus>0)record.bonusXp=bonus;

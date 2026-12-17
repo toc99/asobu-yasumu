@@ -249,13 +249,45 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   await assertSucceeds(claimDaily(h2,day-1));
  });
 
- test('daily penalty rollover, cap, child tampering and parent waiver',async()=>{
+ test('v342 full deduction blocks both modes, rejects old caps and allows only parent relief',async()=>{
+  const day=videoDayIndex(Date.now()),h='v342-full';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:135*MIN}});
+  for(const old of [15,30])await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{[day-1]:{...p.dailyRewardHistory[day-1],nextPenaltyMinutes:old}}})));
+  await assertSucceeds(advanceReward(h));
+  assert.equal((await getDoc(ref(kid,h))).data().dailyRewardHistory[day-1].nextPenaltyMinutes,60);
+  await assertFails(start(h));await assertFails(start(h,'older','video'));
+  const restore=(db,minutes,d=day)=>updateDoc(ref(db,h),{dailyPenaltyRelief:{day:d,minutes},updatedAt:serverTimestamp()});
+  await assertFails(restore(kid,10));await assertFails(restore(parent,10,day+1));
+  for(const m of [0,-1,2.5,60,61])await assertFails(restore(parent,m));
+  await assertSucceeds(restore(parent,10));
+  await assertFails(restore(parent,5));
+  await assertSucceeds(start(h));
+  await assertSucceeds(finish(h));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(ref(c.firestore(),h),{dailyPlayUsage:{day,usedMs:10*MIN}}));
+  await assertFails(start(h));
+  await assertSucceeds(restore(parent,15));
+  await assertSucceeds(updateDoc(ref(parent,h),{dailyPenaltyWaivedDay:day,updatedAt:serverTimestamp()}));
+  await assertSucceeds(start(h,'older','video'));
+ });
+ test('v342 zero allowance earns no daily reward or bonus and excess expires',async()=>{
+  const day=videoDayIndex(Date.now()),h='v342-no-reward';
+  await seed(h,{dailyPenaltyEnabled:true,dailyBonusFromDay:day-5,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,
+   dailyRewardHistory:{[day-2]:{nextPenaltyMinutes:90}},dailyPlayUsage:{day:day-1,usedMs:0}});
+  await seedRewardInventory(h);
+  await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{...p.dailyRewardHistory,[day-1]:{...p.dailyRewardHistory[day-1],eligible:true,bonusXp:10}}})));
+  await assertSucceeds(advanceReward(h));
+  const rec=(await getDoc(ref(kid,h))).data().dailyRewardHistory[day-1];
+  assert.equal(rec.limitMinutes,0);assert.equal(rec.eligible,false);assert.equal(rec.bonusXp,undefined);
+  assert.equal(rec.nextPenaltyMinutes,0);
+  await assertFails(claimDaily(h,day-1));await assertSucceeds(start(h));
+ });
+ test('daily penalty rollover, full excess, child tampering and parent waiver',async()=>{
   const day=videoDayIndex(Date.now()),h='v337-penalty';
   await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:90*MIN}});
   await assertFails(advanceReward(h,p=>({...p,dailyRewardHistory:{[day-1]:{...p.dailyRewardHistory[day-1],nextPenaltyMinutes:0}}})));
   await assertSucceeds(advanceReward(h));
   const p=(await getDoc(ref(kid,h))).data();
-  assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,15);
+  assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,30);
   assert.equal(p.dailyRewardHistory[day-1].eligible,false);
   await assertFails(updateDoc(ref(kid,h),{dailyPenaltyWaivedDay:day,updatedAt:serverTimestamp()}));
   await assertFails(updateDoc(ref(kid,h),{dailyPenaltyEnabled:false,updatedAt:serverTimestamp()}));

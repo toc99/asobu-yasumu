@@ -119,6 +119,9 @@ else{
    dailyPlayPause:daily.videoDailyPauseReset(),dailyRewardCursor:day,dailyRewardFromDay:day,
    dailyRewardHistory:{[String(day-1)]:{nextPenaltyMinutes:10}},selfLimitMode:'tighten-only',
    selfLimitSchedule:{fromDay:day,minutes:40,previousMinutes:null},selfLimitByDay:{[slot]:{day,minutes:30}}};
+  const partial='v342-voice-partial';
+  await seed(partial,{...base,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:55}},dailyPenaltyRelief:{day,minutes:10}});
+  await assertSucceeds((await ops(partial)).startVideo('older'));
   const h='v340-voice-both-plans';await seed(h,base);
   console.log('[voice-self-limit] both plans plus penalty, start video');
   await assertSucceeds((await ops(h)).startVideo('older'));

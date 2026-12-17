@@ -988,3 +988,10 @@ div.pokedex-entry.caught,div.pokedex-entry.registered{cursor:default}
 .daily-reward-card{display:grid;gap:6px;min-width:0;padding:8px;border:1px solid #eddcb6;border-radius:12px;background:#fffdf6}.daily-reward-card small{line-height:1.5;overflow-wrap:anywhere}
 
 .daily-penalty-status{font-size:12px;line-height:1.5;color:#80551e;overflow-wrap:anywhere;margin:4px 0}.daily-penalty-setting span{display:flex;align-items:center;gap:8px}.daily-penalty-setting input[type=checkbox]{width:18px;height:18px;flex:none;margin:0}
+
+/* Daily overrun and next day's combined allowance */
+.tomorrow-card{margin:10px 0 14px;padding:12px 14px;text-align:center;color:#793014;background:#fff5e9;border:1px solid #efbb89;border-radius:16px;overflow-wrap:anywhere;line-height:1.5}
+.tomorrow-card span{font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.tomorrow-card div{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 10px;font-size:15px;font-weight:700}
+.tomorrow-card strong{font-size:clamp(22px,5vw,28px);font-variant-numeric:tabular-nums;color:#a13314}
+.tomorrow-card small{display:block;font-size:13px}
