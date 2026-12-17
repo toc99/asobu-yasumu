@@ -33,9 +33,10 @@ service cloud.firestore {
     function videoDayStart(t) { return videoDay(t) * 86400000 - 32400000; }
     function videoMax(a,b) { return a>b?a:b; }
     function videoMin(a,b) { return a<b?a:b; }
-    function validDailyVideoMap(m,t) {
+    function validDailyVideoMap(m,t) { return validUsageOnDay(m,videoDay(t)); }
+    function validUsageOnDay(m,day) {
       return m is map && m.keys().hasOnly(['day','usedMs'])
-        && m.day is int && m.day==videoDay(t)
+        && m.day is int && m.day==day
         && m.usedMs is int && m.usedMs>=0 && m.usedMs<=86400000;
     }
     function dailyVideoStored(p,t) {
@@ -888,16 +889,19 @@ service cloud.firestore {
     }
     function dailyPaused(p,end) { return p.get('pauseCount',0)>0?pauseMsAtEnd(p,end):0; }
     function dailyRunning(p,t) { let start=dailyStart(p);return dailyCharge(p,start,t,videoMax(0,t-start-dailyPaused(p,t))); }
+    function dailyReliefForDay(p,day) {
+      let relief=p.get('dailyPenaltyRelief',{});
+      return relief.get('day',-1)==day?relief.minutes:0;
+    }
     function dailyPenaltyForDay(p,day) {
       let prev=p.get('dailyRewardHistory',{}).get(string(day-1),{}).get('nextPenaltyMinutes',0);
-      let cap=int(math.floor(p.dailyLimitMinutes / 4));
-      let capped=prev>30?30:prev;
-      return prev==0||p.get('dailyPenaltyWaivedDay',-1)==day?0:(capped>cap?cap:capped);
+      return prev==0||p.get('dailyPenaltyWaivedDay',-1)==day?0:
+        videoMax(0,videoMin(prev,p.dailyLimitMinutes)-dailyReliefForDay(p,day));
     }
     function dailyEffectiveLimit(p,day) { return p.dailyLimitMinutes-dailyPenaltyForDay(p,day); }
     function dailyNextPenalty(used,limit,base) {
       let extra=used-limit*60000;
-      return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),videoMin(30,int(math.floor(base / 4))));
+      return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),base);
     }
     function dailyOperationalLimit(p,day) {
       let parent=dailyEffectiveLimit(p,day);
@@ -929,24 +933,26 @@ service cloud.firestore {
         &&n.get('videoDurationMinutes',0)==0&&n.get('endedAt',null)==null;
     }
     function dailyCleanPause(n) { return n.get('pauseStartedAt',null)==null&&n.get('pauseCount',0)==0&&n.get('pauseTotalMs',0)==0&&n.get('dailyPlayPause',{})==dailyResetPause(); }
-    function dailyVideoLedger(p,n,t,charge,entering,c) {
+    function storedOnDay(m,day) { return m.get('day',-1)==day?m.get('usedMs',0):0; }
+    function dailyVideoLedger(p,n,day,charge,entering,c) {
       let m=n.get('dailyVideoUsage',{});
-      return validDailyVideoMap(m,t)&&m.usedMs==dailyVideoStored(p,t)+charge
+      return validUsageOnDay(m,day)&&m.usedMs==storedOnDay(p.get('dailyVideoUsage',{}),day)+charge
         &&(entering?(c is int&&c>=1&&c<=240&&m.usedMs<c*60000&&n.get('videoDailyPause',{})==dailyResetPause())
           :n.get('videoDailyPause',dailyResetPause())==p.get('videoDailyPause',dailyResetPause()));
     }
     function validDailyModeStart(h) {
       let p=resource.data;let n=request.resource.data;let now=request.time.toMillis();let c=dailyVideoConfigured(h);
       let day=videoDay(now);
-      let stored=dailyStored(p,now);
+      // Reuse the JST day for both ledgers and the quota on voice + self-limit starts.
+      let stored=storedOnDay(p.get('dailyPlayUsage',{}),day);
       // The start path is idle-only, so no running charge can be present.
       // Compute the recorded allowance once instead of re-evaluating dailyAvailable.
       return !dailyActive(p)&&dailyConfigured(p)&&stored<dailyOperationalLimit(p,day)*60000
         &&p.restUntil<=now&&p.get('manualRestUntil',0)<=now
         &&n.diff(p).affectedKeys().hasOnly(['activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
           'pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause','dailyVideoUsage','videoDailyPause','updatedAt'])
-        &&n.updatedAt==request.time&&dailyCleanPause(n)&&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==stored
-        &&dailyVideoLedger(p,n,now,0,n.get('videoStartedAt',null) is timestamp,c)
+        &&n.updatedAt==request.time&&dailyCleanPause(n)&&validUsageOnDay(n.dailyPlayUsage,day)&&n.dailyPlayUsage.usedMs==stored
+        &&dailyVideoLedger(p,n,day,0,n.get('videoStartedAt',null) is timestamp,c)
         &&(n.activeStart>0?dailyGameStartShape(n,now):dailyVideoStartShape(n,c));
     }
     // v3.40.1: share day, elapsed time and pause overlap between the
@@ -1011,7 +1017,7 @@ service cloud.firestore {
     function dailyFinishState(p,n,d,sid,now,c) {
       return n.updatedAt==request.time&&dailyCleanPause(n)&&n.get('cycleUsedMs',0)==0&&n.get('cycleVideoUsedMs',0)==0
         &&validDailyVideoMap(n.dailyPlayUsage,now)&&n.dailyPlayUsage.usedMs==dailyStored(p,now)+d.dailyChargeMs
-        &&dailyVideoLedger(p,n,now,d.activityType=='video'?d.dailyChargeMs:0,n.get('videoStartedAt',null) is timestamp,c)
+        &&dailyVideoLedger(p,n,videoDay(now),d.activityType=='video'?d.dailyChargeMs:0,n.get('videoStartedAt',null) is timestamp,c)
         &&(d.transition?(n.lastSwitchSessionId==sid&&sid!=p.get('lastSwitchSessionId','')&&n.lastSessionId==p.lastSessionId
           &&n.restStart==p.restStart&&n.restUntil==p.restUntil&&n.lastDuration==p.lastDuration
           &&(d.activityType=='game'?dailyVideoStartShape(n,c):dailyGameStartShape(n,now)))
@@ -1070,7 +1076,7 @@ service cloud.firestore {
       let penalty=dailyPenaltyForDay(p,day);
       let limit=p.dailyLimitMinutes-penalty;
       let enabled=p.get('dailyPenaltyEnabled',false)==true;
-      let eligible=day>=p.dailyRewardFromDay&&used<=limit*60000;
+      let eligible=limit>0&&day>=p.dailyRewardFromDay&&used<=limit*60000;
       let bonus=dailyRewardBonus(p,day,eligible,used,limit);
       return bonus>0?
         (enabled||penalty>0?
@@ -1095,10 +1101,19 @@ service cloud.firestore {
            &&!hist.keys().hasAny([string(day-7)])
            &&hist.get(string(day),{})==dailyRewardRecord(p,day)));
     }
+    function validPartialRelief(p,n,today) {
+      let relief=n.get('dailyPenaltyRelief',{});
+      let before=dailyReliefForDay(p,today);
+      return dailyMode(p)&&dailyMode(n)&&dailyRewardReady(p)
+        &&n.diff(p).affectedKeys().hasOnly(['dailyPenaltyRelief','updatedAt'])&&n.updatedAt==request.time
+        &&relief is map&&relief.keys().hasOnly(['day','minutes'])&&relief.day is int&&relief.day==today
+        &&relief.minutes is int&&relief.minutes>before&&relief.minutes-before<dailyPenaltyForDay(p,today);
+    }
     function dailyRewardParentChange() {
       let p=resource.data;let n=request.resource.data;let today=rewardDayOfRequest();
       let entering=!dailyMode(p)&&dailyMode(n);
       return (!dailyMode(p)||dailyRewardReady(p)||!n.diff(p).affectedKeys().hasAny(['playMode','dailyLimitMinutes','dailyPenaltyEnabled','dailyPenaltyWaivedDay','dailyBonusFromDay']))
+        &&(!n.diff(p).affectedKeys().hasAny(['dailyPenaltyRelief'])||validPartialRelief(p,n,today))
         &&n.get('dailyPenaltyEnabled',false) is bool
         &&(!n.diff(p).affectedKeys().hasAny(['dailyBonusFromDay']) || (n.get('dailyBonusFromDay',0) is int && n.get('dailyBonusFromDay',0) in [0,today+1]))
         &&(!n.diff(p).affectedKeys().hasAny(['dailyPenaltyWaivedDay']) || (dailyMode(p)&&dailyMode(n)&&n.dailyPenaltyWaivedDay==today&&dailyPenaltyForDay(p,today)>0
@@ -1267,13 +1282,13 @@ service cloud.firestore {
       let changed=request.resource.data.diff(resource.data).affectedKeys();
       let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
       return id in ['older','younger'] &&
-        (!changed.hasAny(['dailyBonusFromDay']) || role=='parent') &&
+        (!changed.hasAny(['dailyBonusFromDay','dailyPenaltyRelief']) || role=='parent') &&
         (changed.hasAny(['selfLimitByDay'])
           ? ((role=='parent' || (role=='kid' && get(memberPath(h)).data.get('childId','')==id))
               && validSelfLimitDay(h,id,role,changed))
           : changed.hasAny(selfLimitFields()) ? validSelfLimitUpdate(h,id)
           : role in ['parent','kid'] ? validMemberProfileWrite(h,id,role,changed)
-          : validVoiceTimerUpdate(h,id));
+          : validVoiceTimerUpdate(h,id,changed));
     }
     function validMemberCycleSession(h,sid) {
       return !dailyMode(get(profilePath(h,request.resource.data.childId)).data) && (
@@ -2031,10 +2046,9 @@ service cloud.firestore {
         && get(voiceTimerConfigPath(h)).data.enabled==true
         && get(voiceTimerConfigPath(h)).data.children[id].enabled==true;
     }
-    function validVoiceTimerUpdate(h,id) {
+    function validVoiceTimerUpdate(h,id,changed) {
       let p=resource.data;
       let n=request.resource.data;
-      let changed=n.diff(p).affectedKeys();
       return isVoiceTimer(h,id) &&
         (changed.hasAny(['dailyRewardCursor']) ? (dailyRewardInit()||dailyRewardAdvance())
           : !changed.hasAny(['lastSwitchSessionId']) &&

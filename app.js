@@ -1,23 +1,23 @@
 import {selfLimitCard,openSelfLimitDialog} from './self-limit-ui.js';
 import {saveSelfLimit} from './self-limit-store.js';
-import {createTimerPolicy} from './timer-policy.js?v=3.41.0';
-import {createTimerOperations} from './timer-operations.js?v=3.41.0';
+import {createTimerPolicy} from './timer-policy.js?v=3.42.0';
+import {createTimerOperations} from './timer-operations.js?v=3.42.0';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.41.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.41.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.41.0';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyPenaltyPreview,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.41.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.41.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.41.0';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.41.0';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.41.0';
-import {setupFeedback} from './feedback.js?v=3.41.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.41.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.41.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.42.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.42.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.42.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyTomorrowPreview,dailyOverrunMessage,dailyReliefPatch,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.42.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.42.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.42.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.42.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.42.0';
+import {setupFeedback} from './feedback.js?v=3.42.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.42.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.42.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.41.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.42.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -944,6 +944,8 @@ function claimEligibility(id,now=Date.now()){
     if(!Number.isInteger(p.dailyRewardCursor)||p.dailyRewardCursor<rewardDayIndex(now))return {ok:false,label:'昨日までの利用時間を確認中'};
     const yesterday=rewardDayIndex(now)-1,record=p.dailyRewardHistory?.[String(yesterday)];
     if(model.rewards.some(r=>r.childId===id&&r.kind==='daily_limit_completed'&&r.dayIndex===yesterday))return {ok:false,label:'昨日のごほうびはゲット済み！'};
+    if(dailyPlayEffectiveLimit(p,now)===0)return {ok:false,label:'今日は0分のため、今日のごほうびはお休みだよ。'};
+    if(record?.limitMinutes===0)return {ok:false,label:'昨日は0分でごほうびはお休み。今日はまたチャレンジ！'};
     if(record&&!record.eligible&&yesterday>=p.dailyRewardFromDay)return {ok:false,label:'昨日は上限を超えました。今日はまたチャレンジ！'};
     return {ok:false,label:p.dailyBonusFromDay>0?(p.dailyBonusFromDay>rewardDayIndex(now)?'時間ボーナスは明日の利用分から。上限を守るとポケモン＋5 XP！':'上限を守ってポケモン＋5 XP！ 残り25％で＋5、50％で＋10 XPのボーナス。'):'1日の上限を守ったら、翌日にポケモン＋5 XP！'};
   }
@@ -1962,7 +1964,7 @@ function renderVideoAction(id,p,now=Date.now()){
     return `<div class="video-box"><div class="video-head">${junior?'📺 どうがを みる':'📺 動画を見る'} <small data-video-daily>今日の残り ${hms(dailyRemaining)}／${minutes}分</small></div>`+
       (isParentPage?'<p class="video-note">動画も利用時間に加算。終了後は同じ長さだけ休みます。</p>':
        `<button type="button" class="btn video-start" data-video-start="${id}" ${p.activeStart>0||videoExhausted||playExhausted||(waitingRemaining(p,now)>0&&!exceptionOffer(p,now))||busy||!canOperate()?'disabled':''}>${junior?'▶️ どうがを みる':'▶️ 動画を見る'}</button>`)+
-      (videoExhausted?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':'')+'</div>';
+      (videoExhausted?'<p class="video-note">今日の動画時間を使い切ったよ。</p>':'')+'</div>';
   }
   const remaining=Math.max(0,due-now),overdue=now>=due;
   const label=paused?`一時停止中・残り ${hms(remaining)}`:overdue?'時間になったよ！':`あと ${hms(remaining)}`;
@@ -2079,26 +2081,56 @@ function timerOperations(){return createTimerOperations({ids,isParentPage,model,
 async function dailyPlayAction(id,action,mode){return timerOperations().dailyPlayAction(id,action,mode);}
 const dailyPlayNotices=new Set();
 function dailyPenaltyStatus(p,now){
- const excess=dailyPlayExcess(p,now),next=dailyPenaltyPreview(p,now);
- if(excess>0)return '上限を '+hms(excess)+' 超過 ／ '+(p.dailyPenaltyEnabled===true?(next?'明日の削減予定 '+next+'分':'明日の削減なし（2分の猶予・削減上限）'):'明日の削減なし')+'。今日の報酬は対象外です。';
- return p.dailyPenaltyEnabled===true?'2分を超えた超過は明日の時間から調整します。':'上限を守ると翌日にごほうび。';
+ const excess=dailyPlayExcess(p,now);
+ if(excess>0){
+  const {deduction,duration}=dailyTomorrowPreview(p,now);
+  const adjustment=deduction?'明日の削減予定 '+deduction+'分':p.dailyPenaltyEnabled?'2分以内は削減なし':'翌日調整はオフ';
+  return '上限を '+hms(excess)+' 超過 ／ '+adjustment+'。明日の利用予定枠 '+duration+'。今日の報酬は対象外です。';
+ }
+ if(!dailyPlayEffectiveLimit(p,now))return '昨日の超過で今日は0分。今日のごほうびもお休みです。';
+ return p.dailyPenaltyEnabled===true?'2分を超えたら、超えた分をすべて明日の時間から引くよ。':'上限を守ると翌日にごほうび。';
+}
+function updateTomorrowCard(card,p,now){
+ const panel=card.querySelector('[data-tomorrow]');
+ if(!panel)return;
+ const excess=dailyPlayExcess(p,now);
+ panel.hidden=excess<=0;
+ if(panel.hidden)return;
+ const {duration,minutes,deduction,selfLimited}=dailyTomorrowPreview(p,now);
+ const active=p.activeStart>0||videoStartedMillis(p)>0;
+ const over=Math.ceil(excess/1000);
+ const elapsed=(over>=60?Math.floor(over/60)+'分':'')+(over%60?over%60+'秒':'');
+ panel.querySelector('[data-overrun]').textContent='今日の時間を '+elapsed+' こえたよ';
+ panel.querySelector('strong').textContent=duration;
+ const hint=!p.dailyPenaltyEnabled?'明日の時間はへらないよ。'
+  :!deduction?'2分をこえると、こえた分がぜんぶ明日からへるよ。'
+  :!minutes?'明日はお休み。あさってには持ちこさないよ。'
+  :selfLimited?'明日は自分で決めた時間のほうが短いよ。'
+  :active?'あと1分あそぶと、明日の時間が1分へるよ。':'明日の時間から'+deduction+'分へるよ。';
+ panel.querySelector('small').textContent=hint+' 今日のごほうびはお休みだよ。';
 }
 async function waiveDailyPenalty(id){
  if(!isParentPage||!ids.includes(id)||!canOperate())return;
- const reason=prompt('今日の削減を解除する理由（80文字以内）','終了操作の遅れ');
+ const at=Date.now(),expected=dailyPenaltyMinutes(model.profiles[id],at);
+ if(!expected)return;
+ const input=prompt(playerLabel(id)+'の今日の削減から何分戻しますか？（1〜'+expected+'分）',String(expected));
+ if(input===null)return;
+ const minutes=Number(input);
+ if(!Number.isInteger(minutes)||minutes<1||minutes>expected)return toast('1〜'+expected+'分の整数で入力してください。');
+ const reason=prompt('解除する理由（80文字以内）','終了操作の遅れ');
  if(reason===null)return;
  if(!reason.trim()||reason.trim().length>80)return toast('理由を1〜80文字で入力してください。');
- if(!confirm(playerLabel(id)+'の今日の削減を解除しますか？'))return;
+ if(!confirm(playerLabel(id)+'の時間を'+minutes+'分戻しますか？ 残る削減は'+(expected-minutes)+'分です。'))return;
  await runLocked(async()=>{
   await syncDailyRewardProfile(id);
   const ref=refProfile(id);
   await dbApi.runTransaction(db,async tx=>{
    const snap=await tx.get(ref),p=snap.data(),now=Date.now(),amount=dailyPenaltyMinutes(p,now);
-   if(!isDailyMode(p)||!amount)throw Error('解除できる削減はありません。');
-   tx.update(ref,{dailyPenaltyWaivedDay:videoDayIndex(now),updatedAt:dbApi.serverTimestamp()});
-   appendAudit(tx,'daily_penalty_waive',id,'今日の削減 '+amount+'分','解除：'+reason.trim());
+   if(videoDayIndex(at)!==videoDayIndex(now)||amount!==expected)throw Error('日付か削減時間が変わりました。もう一度確認してください。');
+   tx.update(ref,{...dailyReliefPatch(p,now,minutes),updatedAt:dbApi.serverTimestamp()});
+   appendAudit(tx,'daily_penalty_waive',id,'今日の削減 '+amount+'分',minutes+'分解除（残り'+(amount-minutes)+'分）：'+reason.trim());
   });
-  toast('今日の削減を解除しました。');
+  toast('今日の削減を'+minutes+'分解除しました。');
  });
 }
 const dailyParentNoticeSent=new Set();
@@ -2138,7 +2170,7 @@ function checkDailyPlayNotices(now){
   const seen=order.slice(0,order.indexOf(stage)+1);
   for(const old of seen)dailyPlayNotices.add(householdId+':'+id+':'+day+':'+cap+':'+old);
   try{localStorage.setItem(storageKey,JSON.stringify({day,cap,stages:[...new Set([...saved,...seen])]}));}catch{}
-  const body=stage==='over30'?'30分以上過ぎています。おうちの人と確認しよう。':stage==='over5'?dailyPenaltyPreview(p,now)>0?'明日の利用時間が短くなるよ。今終わろう。':'5分過ぎたよ。今終わろう。':stage==='due'?'今日の利用時間はおしまい。ゲーム・動画を終わろう。':'今日の利用時間はあと'+stage+'分。終わる準備をしよう。';
+  const body=stage==='over30'||stage==='over5'?dailyOverrunMessage(p,now,stage==='over30'?30:5):stage==='due'?'今日の利用時間はおしまい。ゲーム・動画を終わろう。':'今日の利用時間はあと'+stage+'分。終わる準備をしよう。';
   showRestNotice(playerLabel(id)+'：時間のお知らせ',body,'daily-play-'+key);
  }
 }
@@ -2151,7 +2183,7 @@ async function switchUseMode(id,nextMode){
   const current=model.profiles[id];
   if(!current)return;
   if(isDailyMode(current))return confirm(playerLabel(id)+'：'+(nextMode==='video'?'動画':'ゲーム')+'に切り替えますか？\n一時停止時間を除き、切替前の利用時間も今日の合計に加算します。')?dailyPlayAction(id,'switch',nextMode):undefined;
-  if(nextMode==='video'&&videoDayRemaining(current)<=0)return toast('今日の動画時間を使い切りました。明日また見よう。');
+  if(nextMode==='video'&&videoDayRemaining(current)<=0)return toast('今日の動画時間を使い切りました。');
   if(nextMode==='video'&&!current.activeStart || nextMode==='game'&&!videoStartedMillis(current))return;
   if(!confirm(playerLabel(id)+'：'+(nextMode==='video'?'ゲームから動画':'動画からゲーム')+'に切り替えますか？\n切替では休憩は発生せず、最後にまとめて休みます。'))return;
   await runLocked(async()=>{
@@ -2163,7 +2195,7 @@ async function switchUseMode(id,nextMode){
 
       if(nextMode==='video'&&!p.activeStart||nextMode==='game'&&!videoStartedMillis(p))throw Error('切替元の利用記録がありません。');
       const end=Date.now(),prior=baselineAt(baseline,end),configured=dailyVideoLimit(settingsSnap.data());
-      if(nextMode==='video'&&videoDayRemaining(p,end,configured,prior)<=0)throw Error('今日の動画時間を使い切りました。明日また見よう。');
+      if(nextMode==='video'&&videoDayRemaining(p,end,configured,prior)<=0)throw Error('今日の動画時間を使い切りました。');
       const start=nextMode==='video'?p.activeStart:videoStartedMillis(p);
       const pauseCount=Number(p.pauseCount)||0,pauseMs=totalPausedMillis(p,end),duration=activeElapsed(p,start,end);
       if(duration<1000||cycleUsedMs(p)+duration>7*DAY)throw Error('利用区間が1秒未満、または7日を超えています。');
@@ -2202,9 +2234,9 @@ function renderPlayers(now=Date.now()){
     const dailyBadge=dailyMode?`<div class="video-box"><div class="video-head">1日の利用上限 <small>${dailyPlayOperationalLimit(p,now)}分</small></div>
       ${deduction?`<p class="video-note">通常 ${dailyPlayLimit(p)}分 − 昨日の超過分 ${deduction}分（今日のみ）</p>`:''}
       <p class="video-note" data-daily-play>今日の残り ${hms(dailyLeft)}</p>
-      <p class="daily-penalty-status" data-daily-penalty>${safe(dailyPenaltyStatus(p,now))}</p>
-      ${dailyExhausted?'<strong>今日の利用時間を使い切ったよ。今終わろう。</strong>':''}
-      ${isParentPage&&deduction?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を解除</button>`:''}</div>`:'';
+      <p class="daily-penalty-status" data-daily-penalty ${!isParentPage&&dailyPlayExcess(p,now)>0?'hidden':''}>${safe(dailyPenaltyStatus(p,now))}</p>
+      ${dailyExhausted&&st!=='ready'?'<strong>今日の時間はおしまい。今終わろう。</strong>':''}
+      ${isParentPage&&deduction?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を一部・すべて解除</button>`:''}</div>`:'';
     const junior=!isParentPage&&ageModeFor(p,now)==='junior';
     const manualControlling=(p.manualRestUntil||0)>Math.max(normalRestEnd(p),now);
     const restAdjusted=st==='resting'&&restWasOverridden(p);
@@ -2224,7 +2256,7 @@ function renderPlayers(now=Date.now()){
     const actionText=st==='resting'&&exceptionOffer(p,now)?'🎟️ とくべつに あそぶ':junior?(st==='playing'?'🛑 ゲームを やめたよ':st==='watching'?'📺 どうがを みているよ':st==='resting'?'💤 いまは おやすみ':'▶️ ゲームを はじめる'):(st==='playing'?'🛑 ゲームをおわる':st==='watching'?'🎬 動画を視聴中':st==='resting'?'💤 おやすみ中':'▶️ ゲームをはじめる');
     const actions=isParentPage?'':`<button class="action ${st==='playing'?'stop':''}" data-action="${st==='playing'?'end':'start'}" data-child="${id}" ${(st==='resting'&&!exceptionOffer(p,now))||st==='watching'||(dailyExhausted&&st!=='playing')||busy||!canOperate()?'disabled':''}>${actionText}</button>`;
     const videoQuotaReached=videoDayRemaining(p,now)<=0;
-    const modeSwitch=!isParentPage&&st==='playing'?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${dailyExhausted||videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">今日の動画時間を使い切ったよ。明日また見よう。</p>':''}`:'';
+    const modeSwitch=!isParentPage&&st==='playing'?`<button type="button" class="btn outline" data-switch-mode="${id}:video" ${dailyExhausted||videoQuotaReached||busy||!canOperate()?'disabled':''}>📺 どうがにきりかえる</button>${videoQuotaReached?'<p class="video-note">今日の動画時間を使い切ったよ。</p>':''}`:'';
     const pauseAction=!isParentPage&&st==='playing'?`<button class="btn pause-action" data-play-pause="${id}" ${busy||!canOperate()||(paused&&dailyExhausted)?'disabled':''}>${paused?'▶️ ゲームを再開':'⏸️ ゲームを一時停止'}</button>`:'';
     const pausedNote=paused?`<div class="play-paused-note" role="status">一時停止中：この時間はゲーム・動画の利用時間に含まれません。必ず実機も止めてください。</div>`:'';
     const recordTime=p.manualRestSetAt?.toMillis?.()||0;
@@ -2256,14 +2288,18 @@ function renderPlayers(now=Date.now()){
     const age = ageOf(p, now);
     const subtitle = age === null ? '年齢未設定' : `${age}さい`;
     return `<article class="player ${themeFor(p)} ${junior?'age-junior':''} ${!isParentPage&&id===focusChild?'ui-player-focused':''}" data-player-id="${id}" data-age-mode="${junior?'junior':'standard'}"><div class="player-head"><div><div class="player-name"><span class="emoji">${symbolFor(p)}</span>${safe(playerLabel(id))}</div><div class="player-sub">${safe(subtitle)}${junior?' · 🌱 やさしい がめん':''}</div></div><span class="pill ${st}">${junior?juniorTitle:title}</span></div>
-      <div class="big-time"><div class="caption">${junior?juniorMainTitle:mainTitle}</div><div class="digits">${hms(summaryFor(p,now))}</div><div class="detail">${safe(dailyMode&&st==='ready'?(dailyExhausted?'今日の利用時間はおしまい。明日また遊ぼう。':'残り時間の中で遊ぼう。'):junior?juniorSub:sub)}</div></div>
-      <div class="progress"><i style="width:${progress.toFixed(1)}%"></i></div><div class="forecast"><strong>${junior?'⏰ じかんの おやくそく':st==='playing'?'⏰ いま終わったら':st==='watching'?'📺 いま終わったら':st==='resting'?'⌛ 前の利用時間':'✨ じぶんでじかんを決めよう'}</strong><div class="forecast-line">${safe(junior?juniorDetail:detail)}</div>${!dailyMode&&!junior&&st==='playing'&&!pausePolicy()?'<small>あと5分あそぶと、休憩時間も5分増えるよ</small>':''}</div>
+      <div class="big-time"><div class="caption">${dailyExhausted&&st==='ready'?'きょうは おしまい':junior?juniorMainTitle:mainTitle}</div><div class="digits">${hms(summaryFor(p,now))}</div><div class="detail">${safe(dailyMode&&st==='ready'?(dailyExhausted?'今日の利用時間はおしまい。':'残り時間の中で遊ぼう。'):junior?juniorSub:sub)}</div></div>
+      <div class="progress"><i style="width:${progress.toFixed(1)}%"></i></div><div class="forecast"><strong>${junior?'⏰ じかんの おやくそく':st==='playing'?'⏰ いま終わったら':st==='watching'?'📺 いま終わったら':st==='resting'?'⌛ 前の利用時間':'✨ じぶんでじかんを決めよう'}</strong><div class="forecast-line">${safe(dailyExhausted&&st==='ready'?'今日の利用時間はおしまい。':junior?juniorDetail:detail)}</div>${!dailyMode&&!junior&&st==='playing'&&!pausePolicy()?'<small>あと5分あそぶと、休憩時間も5分増えるよ</small>':''}</div>
+      ${dailyMode&&!isParentPage?'<section class="tomorrow-card" data-tomorrow hidden><span data-overrun></span><div>明日あそべる時間 <strong></strong></div><small></small></section>':''}
       <div class="player-primary-actions">${actions}${pauseAction}${modeSwitch}${videoAction}${dailyBadge}${selfLimitCard(p,id,now,{parent:isParentPage,own:selfLimitChildId,enabled:!busy&&canOperate()})}${isParentPage&&dailyMode&&(st==='playing'||st==='watching')?`<button class="btn outline" data-daily-parent-stop="${id}:${st==='playing'?'game':'video'}" ${busy||!canOperate()?'disabled':''}>利用を終了（保護者）</button>`:''}</div>${pausedNote}${cycleNote}${exceptionNote}${carryBadge}${undoAction}${!isParentPage?retroAction:''}${penaltyBanner}${pokemonReward}
       <details class="player-tools" data-player-tools="${id}" ${keepOpen.has(id)?'open':''}>
         <summary>⏳ 待ち時間の調整・その他の操作</summary>
         <div class="player-tools-content">${retroAction}${manualAction}${restOverrideAction}${nightAction}${correction}<div class="manual-info">${safe(recordText)}${p.manualRestUntil>now?`<strong>手動設定の残り：${brief(manualWaitRemaining(p,now))}</strong>`:''}</div></div>
       </details><div class="mini screen-summary"><div>今日の合計<strong>${brief(today)}</strong></div><div>ゲーム<strong>${brief(gameToday)}</strong></div><div>動画<strong>${brief(videoToday)}</strong></div><div>今日の終了<strong>${count}回</strong></div></div></article>`;
   }).join('');
+  for(const card of $('players').querySelectorAll('[data-player-id]')){
+    updateTomorrowCard(card,model.profiles[card.dataset.playerId],now);
+  }
 }
 function weekData(now=Date.now()){
   const today=dayStart(now),days=Array.from({length:7},(_,i)=>addDays(today,i-6));
@@ -2463,7 +2499,12 @@ function renderKidNextAction(now=Date.now()){
   const name=playerLabel(focusChild),st=status(p,now);
   let heading='',message='';
   if(!canOperate()){heading='つうしんを かくにんしよう';message='あたらしい じかんを かくにんちゅう。つながるまで ボタンを おさないでね。';}
-  else if(isDailyMode(p)&&dailyPlayRemaining(p,now)<=0){heading='きょうの じかんは おしまい';message=(p.activeStart>0||videoStartedMillis(p)>0)?'ゲーム・どうがを とめて「おわる」を おしてね。':'あした また あそぼう。';}
+  else if(isDailyMode(p)&&dailyPlayRemaining(p,now)<=0){
+    heading='きょうの じかんは おしまい';
+    const active=p.activeStart>0||videoStartedMillis(p)>0;
+    message=(active?'ゲーム・どうがを とめて「おわる」を おしてね。':'')+
+      (!active||dailyPlayExcess(p,now)>0?'あした あそべるじかんは '+dailyTomorrowPreview(p,now).duration+' だよ。':'');
+  }
   else if(isPlayPaused(p)){heading='いちじていし しているよ';message='ゲーム・どうがも とめよう。つづけるときは「さいかい」を おしてね。';}
   else if(st==='playing'){heading='おわるときは ゲームも とめよう';message='Switchを おわってから「ゲームをおわる」を おしてね。';}
   else if(st==='watching'){heading='どうがを おえたら おそう';message='どうがを とめてから「動画をおわる」を おしてね。';}
@@ -2510,7 +2551,7 @@ function renderParentDashboard(now=Date.now()){
     const detail=st==='resting'?`残り ${brief(waitingRemaining(p,now))}`:st==='playing'?`開始から ${brief(gameDuration(p,now))}`:st==='watching'?`視聴時間 ${brief(videoElapsed(p,now))}`:isDailyMode(p)&&dailyPlayRemaining(p,now)<=0?'今日の利用時間を使い切りました':'ゲーム・動画を開始できます';
     const carry=nightCarryoverInfo(p,now);
     const retroControl=!isDailyMode(p)&&(st==='playing'||st==='ready')?`<button type="button" class="btn outline" data-retro-start="${id}" ${busy||!canOperate()?'disabled':''}>開始時刻を${st==='playing'?'修正':'後から入力'}</button>`:'';
-    return `<article class="ui-person-summary ${id}"><div class="parent-person-head"><strong>${safe(playerLabel(id))}</strong><span class="ui-person-state ${st}">${state}</span></div><div class="parent-person-time">${safe(detail)}</div>${carry?`<small class="night-carryover-summary">${safe(carry.message)}</small>`:''}<small>今日の合計 ${brief(todayTotal(id,now))}</small>${isDailyMode(p)?`<small>日次上限 ${dailyPlayOperationalLimit(p,now)}分／残り ${hms(dailyPlayRemaining(p,now))}</small>${dailyPenaltyMinutes(p,now)?`<small>本日削減 ${dailyPenaltyMinutes(p,now)}分（通常 ${dailyPlayLimit(p)}分）</small>`:''}<small class="daily-penalty-status">${safe(dailyPenaltyStatus(p,now))}</small>${dailyPlayExcess(p,now)>=30*MIN||((p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.usedMs||0)-(p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.limitMinutes||0)*MIN>=30*MIN)?'<strong class="daily-penalty-status">30分以上の超過あり。利用状況を確認してください。</strong>':''}`:''}${exceptionActive(p)?'<small>特例利用中（終了後に休憩を繰り越し）</small>':''}<details class="parent-person-actions" data-home-actions="${id}" ${opened.has(id)?'open':''}><summary>その他の操作</summary><div>${restOverrideControl}${exceptionControl}${retroControl}${isDailyMode(p)&&dailyPenaltyMinutes(p,now)?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を解除</button>`:''}<button type="button" class="btn outline" data-parent-view="home" data-focus-target="players">時間の詳細・調整</button></div></details></article>`;
+    return `<article class="ui-person-summary ${id}"><div class="parent-person-head"><strong>${safe(playerLabel(id))}</strong><span class="ui-person-state ${st}">${state}</span></div><div class="parent-person-time">${safe(detail)}</div>${carry?`<small class="night-carryover-summary">${safe(carry.message)}</small>`:''}<small>今日の合計 ${brief(todayTotal(id,now))}</small>${isDailyMode(p)?`<small>日次上限 ${dailyPlayOperationalLimit(p,now)}分／残り ${hms(dailyPlayRemaining(p,now))}</small>${dailyPenaltyMinutes(p,now)?`<small>本日削減 ${dailyPenaltyMinutes(p,now)}分（通常 ${dailyPlayLimit(p)}分）</small>`:''}<small class="daily-penalty-status">${safe(dailyPenaltyStatus(p,now))}</small>${dailyPlayExcess(p,now)>=30*MIN||((p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.usedMs||0)-(p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.limitMinutes||0)*MIN>=30*MIN)?'<strong class="daily-penalty-status">30分以上の超過あり。利用状況を確認してください。</strong>':''}`:''}${exceptionActive(p)?'<small>特例利用中（終了後に休憩を繰り越し）</small>':''}<details class="parent-person-actions" data-home-actions="${id}" ${opened.has(id)?'open':''}><summary>その他の操作</summary><div>${restOverrideControl}${exceptionControl}${retroControl}${isDailyMode(p)&&dailyPenaltyMinutes(p,now)?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を一部・すべて解除</button>`:''}<button type="button" class="btn outline" data-parent-view="home" data-focus-target="players">時間の詳細・調整</button></div></details></article>`;
   }).join('');
   if(activeCard){const next=[...container.querySelectorAll('[data-home-actions]')].find(el=>el.dataset.homeActions===activeCard.dataset.homeActions);const target=activeKey?[...next?.querySelectorAll('button')||[]].find(el=>el.getAttribute(activeKey)===activeValue):next?.querySelector('summary');target?.focus({preventScroll:true});}
 }
@@ -2537,7 +2578,7 @@ function updatePlayerTimes(now=Date.now()){
       if(st==='playing'||st==='watching'){
         line.textContent=(paused?'⏸️ 計測は一時停止中 ／ ':'')+stopForecastText(p,now,st,junior);
       }else if(st==='ready'&&isDailyMode(p)&&dailyPlayRemaining(p,now)<=0){
-        line.textContent='今日の利用時間を使い切ったよ。明日また遊ぼう。';
+        line.textContent='今日の利用時間はおしまい。';
       }else if(junior){
         line.textContent=st==='resting'?`あと ${brief(waitingRemaining(p,now))} おやすみ${restWasOverridden(p)?'（おうちの人が調整）':''}`:'ゲームを はじめられるよ！';
       }else{
@@ -2556,7 +2597,12 @@ function updatePlayerTimes(now=Date.now()){
       prog.style.width=progress.toFixed(1)+'%';
     }
     const playDaily=card.querySelector('[data-daily-play]');if(playDaily)playDaily.textContent='今日の残り '+hms(dailyPlayRemaining(p,now));
-    const penalty=card.querySelector('[data-daily-penalty]');if(penalty)penalty.textContent=dailyPenaltyStatus(p,now);
+    const penalty=card.querySelector('[data-daily-penalty]');
+    if(penalty){
+      penalty.hidden=!isParentPage&&dailyPlayExcess(p,now)>0;
+      if(!penalty.hidden)penalty.textContent=dailyPenaltyStatus(p,now);
+      updateTomorrowCard(card,p,now);
+    }
     const daily=card.querySelector('[data-video-daily]');if(daily)daily.textContent='今日の残り '+hms(videoDayRemaining(p,now))+'／'+dailyVideoLimit(model.settings)+'分';
     const video=card.querySelector('.video-countdown');
     if(video){const remaining=Math.max(0,videoDueMillis(p,now)-now);video.textContent=isPlayPaused(p)?`一時停止中・残り ${hms(remaining)}`:remaining>0?`あと ${hms(remaining)}`:'時間になったよ！';}
@@ -2829,13 +2875,13 @@ async function startPlay(id,deviceId){return timerOperations().startPlay(id,devi
 async function endPlay(id){return timerOperations().endPlay(id);}
 function chooseStart(id){
   const p=model.profiles[id];
-  if(isDailyMode(p)&&dailyPlayRemaining(p,Date.now())<=0)return toast('今日の利用時間を使い切ったよ。明日また遊ぼう。');
+  if(isDailyMode(p)&&dailyPlayRemaining(p,Date.now())<=0)return toast('今日の利用時間はおしまい。');
   if(!p||p.activeStart||(Date.now()<restEnd(p)&&!exceptionOffer(p)))return toast('まだ休憩中だよ。おうちの人に相談してね');
   if(videoStartedMillis(p)>0)return toast('動画を見ている間はゲームを開始できません。');
   startPlay(id,'sw1'); // 旧データ・Firestoreルールとの互換性のため固定値を保持（画面には表示しない）。
 }
 function chooseEnd(id){const p=model.profiles[id];if(!p?.activeStart)return;pendingEnd=id;const now=Date.now(),t=gameDuration(p,now),total=specialTotalMs(p,t),rest=total+exceptionDebt(p);
- if(isDailyMode(p)){$('end-confirm-text').innerHTML=`<div>${safe(playerLabel(id))}の利用：<strong>${brief(t)}</strong></div><div>今日の残り：<strong>${hms(dailyPlayRemaining(p,now))}</strong></div><div>終了後、利用枠が残っていれば再開できます。</div>`;$('finish-actually-stopped').checked=false;$('confirm-end').disabled=true;$('end-dialog').showModal();return;}
+ if(isDailyMode(p)){$('end-confirm-text').innerHTML=`<div>${safe(playerLabel(id))}の利用：<strong>${brief(t)}</strong></div><div>今日の残り：<strong>${hms(dailyPlayRemaining(p,now))}</strong></div>${dailyPlayExcess(p,now)>0?'<div>今終わると、明日あそべる時間は <strong>'+dailyTomorrowPreview(p,now).duration+'</strong></div>':'<div>終了後、利用枠が残っていれば再開できます。</div>'}`;$('finish-actually-stopped').checked=false;$('confirm-end').disabled=true;$('end-dialog').showModal();return;}
  $('end-confirm-text').innerHTML=`<div>${safe(playerLabel(id))}が使った合計：<strong>${brief(total)}</strong></div><div>これから休憩：<strong>${brief(rest)}</strong></div><div>つぎに遊べるのは：<strong>${dateTime(advanceEligible(now,rest))}</strong></div>`;$('finish-actually-stopped').checked=false;$('confirm-end').disabled=true;$('end-dialog').showModal();}
 
 // 30秒以内の誤操作取り消し。終了取り消しは履歴削除とプロフィール復元を同一transactionで実行する。
@@ -3199,7 +3245,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.41.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.42.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast,playerLabel});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});

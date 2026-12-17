@@ -68,3 +68,14 @@ test('bridge capture loop is independent of playback and UI submits unique comma
  assert.match(ui,/'googleHomeCommands',id/);
  assert.match(html,/id="gh-queue-state"/);
 });
+
+test('overrun announcement refreshes the amount before playback and drops if play ended',()=>{
+ const day=Math.floor((at+32400000)/86400000),c=cfg();
+ const p={playMode:'daily',dailyLimitMinutes:120,dailyPenaltyEnabled:true,dailyRewardCursor:day,
+  dailyPlayUsage:{day,usedMs:110*MIN},activeStart:at,startedAt:ts(at)};
+ const t=at+15*MIN,e=timedEvents({older:p},{},c,t).find(x=>x.type==='forgotten');
+ assert.ok(validQueued(e,t));assert.match(e.text,/1時間55分/);
+ assert.match(liveEvent(e,c,{older:p},{},t+30000).text,/1時間54分/);
+ assert.equal(liveEvent(e,c,{older:{...p,activeStart:0}},{},t+30000),null);
+ assert.equal(liveEvent(e,c,{older:p},{},t+91000),null);
+});

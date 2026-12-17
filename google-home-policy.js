@@ -1,7 +1,7 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {carryoverForecast,completedCarryover} from './cycle-policy.js';
 import {effectivePausedMillis} from './pause-timing.js';
-import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayOperationalLimit,dailyPlayOperationalExcess,dailyPenaltyPreview} from './video-cycle-policy.js';
+import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayOperationalLimit,dailyPlayOperationalExcess,dailyOverrunMessage} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
 export const MIN=60000, DAY=86400000, JST=32400000;
@@ -151,9 +151,7 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
       add(mode+'Warning',key+':'+m,quotaDue-m*MIN,name+'、今日の利用時間はあと'+m+'分だよ。終わる準備をしよう。');
      add(mode+'Due',key,quotaDue,name+'、今日の利用時間はおしまい。ゲームや動画を終わろう。');
      for(const m of [5,30]){
-      const penalty=dailyPenaltyPreview(p,now);
-      const message=m===30?'今日の上限を30分過ぎています。おうちの人と利用時間を確認してね。':penalty?'今日の時間を5分過ぎているよ。明日の利用時間が短くなるよ。今終わろう。':'今日の時間を5分過ぎているよ。今終わろう。';
-      if(dailyPlayOperationalExcess(p,now)>=m*MIN)add('forgotten',key+':over:'+m,quotaDue+m*MIN,name+'、'+message);
+      if(dailyPlayOperationalExcess(p,now)>=m*MIN)add('forgotten',key+':over:'+m,quotaDue+m*MIN,name+'、'+dailyOverrunMessage(p,now,m));
      }
     }
    }
