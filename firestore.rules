@@ -901,7 +901,9 @@ service cloud.firestore {
     function dailyEffectiveLimit(p,day) { return p.dailyLimitMinutes-dailyPenaltyForDay(p,day); }
     function dailyNextPenalty(used,limit,base) {
       let extra=used-limit*60000;
-      return extra<=120000?0:videoMin(int(math.ceil(extra / 60000)),base);
+      // Firestore int/int division truncates before math.ceil. Add one minute
+      // minus 1 ms before division to match the client's Math.ceil exactly.
+      return extra<=120000?0:videoMin(int((extra + 59999) / 60000),base);
     }
     function dailyOperationalLimit(p,day) {
       let parent=dailyEffectiveLimit(p,day);

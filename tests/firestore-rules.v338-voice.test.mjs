@@ -162,4 +162,22 @@ else{
   await assertSucceeds(setDoc(ref(parent,h,'googleHome','timerInput'),{...config,enabled:false}));
   await assertFails((await ops(h)).startPlay('older','sw2'));
  });
+ test('v3.42.1 voice rollover uses the same fractional-minute deduction as Web',async()=>{
+  const day=daily.videoDayIndex(Date.now()),base={playMode:'daily',dailyLimitMinutes:120,
+   dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},
+   dailyPlayUsage:{day:day-1,usedMs:150*MIN+1},dailyVideoUsage:{day:day-1,usedMs:10*MIN},dailyPlayPause:daily.videoDailyPauseReset()};
+  for(const mode of ['game','video']){
+   const h='v3421-voice-fractional-'+mode;await seed(h,base);
+   const profile=ref(db,h,'profiles','older');
+   await assertSucceeds(runTransaction(db,async tx=>{
+    const p=(await tx.get(profile)).data(),patch=daily.dailyRewardAdvance(p,Date.now());
+    tx.update(profile,{...patch,updatedAt:serverTimestamp()});
+   }));
+   const p=(await getDocFromServer(profile)).data();
+   assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,31);
+   const o=await ops(h);
+   await assertSucceeds(mode==='game'?o.startPlay('older','sw2'):o.startVideo('older'));
+  }
+ });
+
 }
