@@ -328,4 +328,57 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   assert.equal(p.dailyPlayUsage.usedMs,13*MIN);assert.equal(p.dailyVideoUsage.usedMs,8*MIN);assert.ok(p.activeStart>0);
  });
 
+ test('v3.42.1 daily game and video start with full history, penalty relief, self limits and audit',async()=>{
+  const day=videoDayIndex(Date.now()),slot=day%2===0?'even':'odd';
+  const history=Object.fromEntries(Array.from({length:7},(_,i)=>[day-7+i,{
+    usedMs:30*MIN,videoMs:5*MIN,limitMinutes:60,eligible:true,bonusXp:10,
+    baseLimitMinutes:60,penaltyMinutes:0,nextPenaltyMinutes:i===6?35:0
+  }]));
+  const profile={dailyPenaltyEnabled:true,dailyBonusFromDay:day-10,dailyRewardCursor:day,dailyRewardFromDay:day-10,
+   dailyRewardHistory:history,dailyPenaltyRelief:{day,minutes:5},selfLimitMode:'tighten-only',
+   selfLimitSchedule:{fromDay:day,minutes:45,previousMinutes:50},selfLimitByDay:{[slot]:{day,minutes:25}},
+   dailyPlayUsage:{day,usedMs:10*MIN},dailyVideoUsage:{day,usedMs:5*MIN}};
+  for(const mode of ['game','video']){
+   const h='v3421-start-'+mode;await seed(h,{},profile);
+   await runTransaction(kid,async tx=>{
+    const p=(await tx.get(ref(kid,h,'younger'))).data(),now=Date.now();
+    const patch={activeStart:0,deviceId:null,startedAt:null,endedAt:null,videoStartedAt:null,videoDurationMinutes:0,pauseStartedAt:null,pauseCount:0,pauseTotalMs:0,dailyPlayUsage:dailyPlayUsageAfter(p,now),dailyPlayPause:videoDailyPauseReset(),dailyVideoUsage:dailyVideoUsageAfter(p,now),updatedAt:serverTimestamp(),...(mode==='game'?{activeStart:now,deviceId:'sw1',startedAt:serverTimestamp()}:{videoStartedAt:serverTimestamp(),videoDurationMinutes:30,videoDailyPause:videoDailyPauseReset()})};
+    tx.update(ref(kid,h,'younger'),patch);
+    tx.set(doc(kid,'households',h,'auditLogs','start'),{action:mode==='game'?'start':'video_start',childId:'younger',actorUid:'kid-user',actorRole:'kid',before:'利用なし',after:mode+'を開始',sessionId:'',createdAt:serverTimestamp()});
+   });
+  }
+ });
+
+ test('v3.42.1 positive fractional-minute excess rolls over and both starts succeed',async()=>{
+  const day=videoDayIndex(Date.now()),h='v3421-fractional';
+  const record={baseLimitMinutes:240,penaltyMinutes:30,limitMinutes:210,eligible:true,nextPenaltyMinutes:0,usedMs:95*MIN,videoMs:8*MIN,bonusXp:10};
+  for(const mode of ['game','video']){
+   const household=h+'-'+mode;
+   await seed(household,{dailyLimitMinutes:240,dailyPenaltyEnabled:true,dailyBonusFromDay:day-3,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,
+    dailyRewardHistory:{[day-2]:record},dailyPlayUsage:{day:day-1,usedMs:259*MIN+1000},dailyVideoUsage:{day:day-1,usedMs:109*MIN}});
+   // A legacy truncation must be refused, not accepted as the daily record.
+   await assertFails(start(household,'older',mode));
+   await assertSucceeds(start(household,'younger',mode));
+   await assertFails(advanceReward(household,p=>({...p,dailyRewardHistory:{...p.dailyRewardHistory,[day-1]:{...p.dailyRewardHistory[day-1],nextPenaltyMinutes:19}}})));
+   await assertSucceeds(advanceReward(household));
+   const profile=(await getDoc(ref(kid,household))).data();
+   assert.equal(profile.dailyRewardCursor,day);
+   assert.equal(profile.dailyRewardHistory[day-1].nextPenaltyMinutes,20);
+   await assertSucceeds(start(household,'older',mode));
+  }
+ });
+
+ test('v3.42.1 rollover agrees with JS for grace, fractional minute, exact minute and zero allowance boundaries',async()=>{
+  const day=videoDayIndex(Date.now());
+  for(const [i,excess,expected] of [[0,2*MIN-1,0],[1,2*MIN,0],[2,2*MIN+1,3],[3,3*MIN,3],[4,3*MIN+1,4],[5,30*MIN+1,31],[6,239*MIN+1,240],[7,240*MIN+1,240]]){
+   const h='v3421-boundary-'+i;
+   await seed(h,{dailyLimitMinutes:240,dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,
+    dailyRewardHistory:{},dailyPlayUsage:{day:day-1,usedMs:240*MIN+excess},dailyVideoUsage:{day:day-1,usedMs:0}});
+   await assertSucceeds(advanceReward(h));
+   const p=(await getDoc(ref(kid,h))).data();
+   assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,expected);
+   if(expected===240){await assertFails(start(h));await assertFails(start(h,'older','video'));}
+  }
+ });
+
 }
