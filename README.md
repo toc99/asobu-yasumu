@@ -6,6 +6,8 @@
 - `.github/workflows/deploy-firestore-rules.yml`: `main`でルール変更後、テストが成功した場合にFirebaseへ自動公開
 - [Firestoreルール自動公開の初期設定・運用手順](docs/FIRESTORE-AUTO-DEPLOY.md)
 
+計算・認可の再発防止: 日次確定、超過分の切り上げ、報酬ボーナス、自己設定上限、日付跨ぎや一時停止の変更時は、クライアントの計算結果を実際のFirestore Rulesへ送るエミュレータテストを追加・更新する。分単位の境界の前後1ms、前日削減・一部解除・複数設定の組合せ、XP上限、正当な操作の許可と改ざんの拒否を確認する。式評価上限への到達も回帰対象とし、権限緩和で回避しない。
+
 **重要:** Firestoreの自動公開は、初回のGoogle Cloud OIDC設定とGitHub repository variable
 `FIREBASE_WIF_PROVIDER`の登録が終わるまでスキップされます。
 
