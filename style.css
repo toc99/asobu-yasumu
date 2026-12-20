@@ -23,6 +23,7 @@
 .manual-presets{display:flex;gap:8px;flex-wrap:wrap}
 .manual-presets button{border:1px solid #cadcf2;background:#f2f8ff;padding:9px 12px;border-radius:14px;font-weight:800;color:#3b659a}
 .manual-preview{background:#f0f7ff;border-radius:14px;padding:13px;color:#3468a6;font-weight:800;line-height:1.6;margin:0}
+.manual-preview.invalid{background:#fff1f0;color:#a4262c}
 #manual-dialog .dialog-buttons{align-items:center}
 #manual-clear{margin-right:auto}
 @media(max-width:560px){#manual-dialog .dialog-buttons{justify-content:stretch}#manual-dialog .dialog-buttons .btn{flex:1 1 auto}}
