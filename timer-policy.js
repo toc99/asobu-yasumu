@@ -85,6 +85,42 @@ function manualWaitRemaining(p, now=Date.now()){
 function waitingRemaining(p,now=Date.now()){
   return Math.max(normalWaitRemaining(p,now),manualWaitRemaining(p,now));
 }
+// Child manual waits must fit in the existing Firestore 7-day wall-clock
+// limit. Night pauses are excluded from the requested minutes, but not from
+// the deadline. Parents retain their existing authority; never truncate a wait.
+function manualWaitPlan(p,minutes,isParent,now=Date.now()){
+  if(!Number.isInteger(minutes)||minutes<1||minutes>1440)
+    throw Error('待ち時間は1〜1,440分の整数で入力してください。');
+  if(p.activeStart>0||videoStartedMillis(p)>0)
+    throw Error('利用中は待ち時間を設定できません。');
+  const policy=pausePolicy(),resumeAt=nightResumeMillis(p),resumeEnd=Number(p.nightResumeWindowEnd)||0;
+  const latest=now+7*DAY;
+  if(!isParent){
+    if((Number(p.manualRestUntil)||0)>latest||normalWaitRemaining(p,latest)>0)
+      throw Error('今の待ち時間が7日を超えています。お父さん・お母さんに相談してね。');
+    // Bound the computation to seven days even when only one minute/day can
+    // be consumed. This also avoids advanceEligible's long-loop guard.
+    const maxMinutes=Math.min(1440,Math.floor(eligibleElapsed(now,latest,policy,resumeAt,resumeEnd)/MIN));
+    if(minutes>maxMinutes)
+      throw Error(maxMinutes>0
+        ?`夜間停止を含めると7日を超えます。待ち時間は${maxMinutes}分以下にするか、お父さん・お母さんに相談してね。`
+        :'夜間停止を含めると7日以内に待ち時間を消化できません。お父さん・お母さんに相談してね。');
+  }
+  const manualUntil=advanceEligible(now,minutes*MIN,policy,resumeAt,resumeEnd);
+  const normalUntil=normalRestEnd(p);
+  if(!isParent){
+    if(Math.max(normalUntil,Number(p.manualRestUntil)||0)>latest)
+      throw Error('今の待ち時間が7日を超えています。お父さん・お母さんに相談してね。');
+    if(manualUntil>latest)
+      throw Error('夜間停止を含めると7日を超えます。待ち時間を短くしてね。');
+    if(manualUntil<=Math.max(normalUntil,Number(p.manualRestUntil)||0))
+      throw Error('今の待ち時間より短く設定することはできません。延長する時間を入力してください。');
+  }
+  const effectiveUntil=Math.max(manualUntil,normalUntil);
+  const sample={...p,manualRestUntil:manualUntil,manualRestMinutes:minutes,manualRestSetAt:{toMillis:()=>now}};
+  const remaining=Math.max(normalWaitRemaining(p,now),manualWaitRemaining(sample,now),isParent?0:waitingRemaining(p,now));
+  return {manualUntil,effectiveUntil,remaining};
+}
 function totalPausedMillis(p,now=Date.now()){
   // No pauses in this session => never inherit a stale pauseTotalMs from a previous session.
   return effectivePausedMillis(p,now);
@@ -116,5 +152,5 @@ function closeExceptionChange(p){
 function specialTotalMs(p,duration){return totalCycleUseMs(cycleUsedMs(p),duration);}
 function specialRestUntil(p,end,duration){return restEndWithDebt(Number(p.restUntil)||0,end,cycleUsedMs(p),duration,exceptionDebt(p));}
 function specialSession(p){return exceptionActive(p)||cycleUsedMs(p)>0;}
- return Object.freeze({clockMinute,pausePolicy,nightWindow,nightResumeMillis,eligibleSlice,advanceEligible,eligibleElapsed,normalRestEnd,restEnd,normalWaitRemaining,manualWaitRemaining,waitingRemaining,totalPausedMillis,activeElapsed,videoStartedMillis,videoLimitOf,videoHistoryBaseline,videoDayRemaining,exceptionOffer,exceptionActive,cycleUsedMs,exceptionDebt,exceptionStartChange,closeExceptionChange,specialTotalMs,specialRestUntil,specialSession});
+ return Object.freeze({clockMinute,pausePolicy,nightWindow,nightResumeMillis,eligibleSlice,advanceEligible,eligibleElapsed,normalRestEnd,restEnd,normalWaitRemaining,manualWaitRemaining,waitingRemaining,manualWaitPlan,totalPausedMillis,activeElapsed,videoStartedMillis,videoLimitOf,videoHistoryBaseline,videoDayRemaining,exceptionOffer,exceptionActive,cycleUsedMs,exceptionDebt,exceptionStartChange,closeExceptionChange,specialTotalMs,specialRestUntil,specialSession});
 }

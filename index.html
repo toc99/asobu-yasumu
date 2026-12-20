@@ -5,11 +5,11 @@
 <meta charset="utf-8"/><meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
 <meta content="#eaf4ff" name="theme-color"/><meta content="yes" name="apple-mobile-web-app-capable"/><meta content="あそぶ・やすむ" name="apple-mobile-web-app-title"/>
 <meta content="子どもたちのゲーム・動画の時間と休憩を自分で管理するアプリ" name="description"/>
-<link href="manifest.webmanifest?v=3.42.1" rel="manifest"/><link href="icon-kid-v3251-180.png" rel="apple-touch-icon" sizes="180x180"/><link href="icon-kid-v3251-192.png" rel="icon" type="image/png" sizes="192x192"/><link href="style.css?v=3.42.1" rel="stylesheet"/>
-<title>あそぶ・やすむ v3.42.1｜子ども用</title>
+<link href="manifest.webmanifest?v=3.42.2" rel="manifest"/><link href="icon-kid-v3251-180.png" rel="apple-touch-icon" sizes="180x180"/><link href="icon-kid-v3251-192.png" rel="icon" type="image/png" sizes="192x192"/><link href="style.css?v=3.42.2" rel="stylesheet"/>
+<title>あそぶ・やすむ v3.42.2｜子ども用</title>
 </head>
 <body data-role="kid">
-<header class="top"><div class="topinner"><div class="brand"><div class="brand-icon">🎮</div><div><div class="brand-title">あそぶ・やすむ</div><div class="brand-sub">じぶんのじかんを、じぶんでまもろう</div><span aria-label="アプリのバージョン" class="app-version">v3.42.1</span></div></div><div class="topright"><div class="clock" id="clock">--:--</div><div class="small" id="today-date"></div></div></div></header>
+<header class="top"><div class="topinner"><div class="brand"><div class="brand-icon">🎮</div><div><div class="brand-title">あそぶ・やすむ</div><div class="brand-sub">じぶんのじかんを、じぶんでまもろう</div><span aria-label="アプリのバージョン" class="app-version">v3.42.2</span></div></div><div class="topright"><div class="clock" id="clock">--:--</div><div class="small" id="today-date"></div></div></div></header>
 <main class="container">
 <div class="setup-banner hidden" id="setup-warning"></div>
 <section class="login-panel card" id="login-screen"><h1>おうちの iPad をつなごう</h1><p>はじめてだけ、保護者が「iPad専用アカウント」でログインしてね。</p><form class="login-form" id="login-form"><label>メールアドレス<input autocomplete="username" id="email" required="" type="email"/></label><label>パスワード<input autocomplete="current-password" id="password" required="" type="password"/></label><button class="btn primary" type="submit">つなぐ</button></form><p class="hint" id="login-error" role="alert"></p><button class="btn outline hidden" id="retry-login" type="button">再接続する</button><p class="tiny">保護者が外から見るときは <a href="parent.html">保護者用画面</a> を使用します。</p></section>
@@ -63,7 +63,7 @@
 <div class="feedback-list" id="feedback-kid-list"><p class="empty">よみこみちゅう…</p></div>
 <p class="tiny">「たいおうずみ」「みおくり」になったら、なっとくしたときだけ「これで OK！ とじる」を おそう。おわった いけんは ここから また みられるよ。</p></section>
 </section><section class="ui-view-pane hidden" id="kid-pane-more"><div class="ui-view-heading"><h2>じかんの きろく</h2><p>いつ あそんだか、どれくらい やすんだかを ふりかえろう</p></div><section class="card retro-kid-card"><h2>🌱 しょうじきに つたえた きろく</h2><p id="retro-kid-summary" role="status">きろくを かくにんちゅう…</p><p class="tiny">はじめるボタンを おしわすれても、じぶんで きづいて しょうじきに おしえれば、ばつはないよ。プレイした じかんと おやすみは ただしく なおそうね。</p></section><section class="card" id="history"><div class="section-head"><h2>📊 ちかごろの ゲーム・どうが</h2></div><div id="week-chart"></div><div class="section-head compact"><h2>1日のきろく</h2><input aria-label="日付" id="history-date" type="date"/></div><div id="timeline"></div><div id="history-list"></div></section><section class="card report-section"><div class="section-head"><div><h2>📊 週間レポートとバッジ</h2><p>昨日までの7日間をふりかえろう</p></div></div><div id="weekly-report"><p class="empty">週間レポートを読み込み中…</p></div></section><section class="card release-notes-shortcut" aria-label="アプリの更新履歴">
-  <div><h2>📣 あぷりの こうしん</h2><p>なにが あたらしく なったか みてみよう。</p><small>現在のバージョン：<strong data-release-current>v3.42.1</strong></small></div>
+  <div><h2>📣 あぷりの こうしん</h2><p>なにが あたらしく なったか みてみよう。</p><small>現在のバージョン：<strong data-release-current>v3.42.2</strong></small></div>
   <button type="button" class="btn outline" data-kid-view="updates">更新履歴をみる</button>
 </section><section class="card rest-notify-settings"><div class="section-head"><div><h2>🔔 おやすみのおしらせ</h2><p>iPadでアプリを開いている間のお知らせ</p></div></div>
 <label class="notify-option"><input id="notify-enabled" type="checkbox"/> 休憩が終わる5分前・1分前・終了時にお知らせする</label>
@@ -72,7 +72,7 @@
 <p class="tiny" id="notify-help"></p><p class="tiny">動画タイマーの通知をYouTube中にも鳴らすには、iPadの「ショートカット」アプリで「あそぶやすむ動画タイマー」を初回設定してください（手順書参照）。</p></section><footer>ゲームも動画も、終わったら同じ時間の休憩が始まります。開始・終了は本人が記録してください。YouTubeなど他のアプリを開いている間の通知には、iPad標準タイマーを使用してください。</footer></section><section class="ui-view-pane hidden release-notes-view" id="kid-pane-updates" aria-labelledby="kid-updates-heading">
 <div class="ui-view-heading"><h2 id="kid-updates-heading">📣 あたらしくなったこと</h2><p>最新の更新から順番に、過去の主な変更点を確認できます。</p></div>
 <section class="card release-notes-card">
- <div class="release-notes-top"><button type="button" class="btn outline" data-kid-view="more">← そのほか・きろくに もどる</button><span class="release-notes-current">現在 <strong data-release-current>v3.42.1</strong></span></div>
+ <div class="release-notes-top"><button type="button" class="btn outline" data-kid-view="more">← そのほか・きろくに もどる</button><span class="release-notes-current">現在 <strong data-release-current>v3.42.2</strong></span></div>
  <div id="release-notes-list" class="release-notes-list"><p class="empty">更新履歴を読み込み中…</p></div>
  <p class="tiny release-notes-footnote">過去の記録は主要な変更を抜粋しています。すべての細かな修正を網羅するものではありません。</p>
 </section>
@@ -103,7 +103,7 @@
 <p class="finish-warning-note">ゲームを やめて、Switchを スリープに してから おそう。</p>
 </div><div class="end-preview" id="end-confirm-text"></div>
 <label class="finish-confirm"><input id="finish-actually-stopped" type="checkbox"/> <span>ゲームを やめたよ！</span></label><div class="dialog-buttons"><button class="btn secondary" data-close="">まだあそぶ</button><button class="btn finish" disabled="" id="confirm-end">ほんとうに おわった！</button></div></div></dialog>
-<dialog id="manual-dialog"><form class="dialog-body" id="manual-form"><div class="dialog-head"><h2 id="manual-title">待ち時間を設定</h2><button aria-label="閉じる" class="x" data-close="" type="button">×</button></div><p class="manual-current" id="manual-current"></p><p class="tiny" id="manual-policy"></p><label class="manual-label" for="manual-minutes">残り待ち時間（分）<input id="manual-minutes" inputmode="numeric" max="1440" min="1" required="" step="1" type="number" value="30"/></label><div class="manual-presets"><button data-preset="15" type="button">15分</button><button data-preset="30" type="button">30分</button><button data-preset="45" type="button">45分</button><button data-preset="60" type="button">60分</button><button data-preset="90" type="button">90分</button></div><p class="manual-preview" id="manual-preview" role="status"></p><div class="dialog-buttons"><button class="btn secondary" data-close="" type="button">もどる</button><button class="btn outline" id="manual-clear" type="button">手動待ち時間を解除</button><button class="btn primary" type="submit">待ち時間を保存</button></div></form></dialog>
+<dialog id="manual-dialog"><form class="dialog-body" id="manual-form"><div class="dialog-head"><h2 id="manual-title">待ち時間を設定</h2><button aria-label="閉じる" class="x" data-close="" type="button">×</button></div><p class="manual-current" id="manual-current"></p><p class="tiny" id="manual-policy"></p><label class="manual-label" for="manual-minutes">残り待ち時間（分）<input aria-describedby="manual-preview" id="manual-minutes" inputmode="numeric" max="1440" min="1" required="" step="1" type="number" value="30"/></label><div class="manual-presets"><button data-preset="15" type="button">15分</button><button data-preset="30" type="button">30分</button><button data-preset="45" type="button">45分</button><button data-preset="60" type="button">60分</button><button data-preset="90" type="button">90分</button></div><p class="manual-preview" id="manual-preview" role="status"></p><div class="dialog-buttons"><button class="btn secondary" data-close="" type="button">もどる</button><button class="btn outline" id="manual-clear" type="button">手動待ち時間を解除</button><button class="btn primary" type="submit">待ち時間を保存</button></div></form></dialog>
 <dialog id="buddy-evolution-dialog" aria-labelledby="buddy-evolution-title">
  <div class="dialog-body buddy-evolution-scene">
   <div class="buddy-evolution-light" aria-hidden="true">✦ ✨ ✦</div>
@@ -122,5 +122,5 @@
 <button type="button" class="btn primary full" id="pokemon-release-ack">わかったよ</button>
 </div></dialog>
 <div aria-live="polite" class="toast" id="toast" role="status"></div>
-<script src="app.js?v=3.42.1" type="module"></script>
+<script src="app.js?v=3.42.2" type="module"></script>
 </body></html>

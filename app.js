@@ -1,23 +1,23 @@
 import {selfLimitCard,openSelfLimitDialog} from './self-limit-ui.js';
 import {saveSelfLimit} from './self-limit-store.js';
-import {createTimerPolicy} from './timer-policy.js?v=3.42.1';
-import {createTimerOperations} from './timer-operations.js?v=3.42.1';
+import {createTimerPolicy} from './timer-policy.js?v=3.42.2';
+import {createTimerOperations} from './timer-operations.js?v=3.42.2';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.42.1';
-import {effectivePausedMillis} from './pause-timing.js?v=3.42.1';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.42.1';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyTomorrowPreview,dailyOverrunMessage,dailyReliefPatch,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.42.1';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.42.1';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.42.1';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.42.1';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.42.1';
-import {setupFeedback} from './feedback.js?v=3.42.1';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.42.1';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.42.1';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.42.2';
+import {effectivePausedMillis} from './pause-timing.js?v=3.42.2';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.42.2';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyTomorrowPreview,dailyOverrunMessage,dailyReliefPatch,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.42.2';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.42.2';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.42.2';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.42.2';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.42.2';
+import {setupFeedback} from './feedback.js?v=3.42.2';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.42.2';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.42.2';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.42.1';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.42.2';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -40,7 +40,7 @@ const overlap = (s,e,a,b) => Math.max(0, Math.min(e,b)-Math.max(s,a));
 const defaultSettings = () => ({devices:{sw1:'Switch',sw2:'Switch2'},reminderMinutes:60,videoLimitMinutes:30,allowKidPokedexLinks:false,nightPause:{enabled:false,start:'22:00',end:'07:00',startMinutes:1320,endMinutes:420,enabledAt:0}});
 const playerBase = (id) => ({name:id==='older'?'子ども1':'子ども2',birthDate:'',gender:'neutral',activeStart:0,deviceId:null,startedAt:null,endedAt:null,restStart:0,restUntil:0,manualRestUntil:0,manualRestMinutes:0,manualRestSetAt:null,manualRestSetBy:'',manualRestSetRole:'',lastDuration:0,lastSessionId:'',nightResumeAt:null,nightResumeWindowEnd:0,videoStartedAt:null,videoDurationMinutes:0,updatedAt:null});
 const model = {profiles:{},settings:defaultSettings(),sessions:[],presence:null,fromCache:true,ready:false,receivedAt:0,historyExtra:null,profilesServerConfirmed:false,settingsServerConfirmed:false,auditLogs:[],retroReports:[],retroReportsLoaded:false,retroReportsServerConfirmed:false,reportSessions:[],reportLoaded:false,reportFromCache:true,reportTruncated:false,rewards:[],rewardsLoaded:false,rewardsServerConfirmed:false,activityRequests:[],activityLoaded:false,activityServerConfirmed:false,bonusGrants:[],bonusLoaded:false,bonusServerConfirmed:false,pokemonReleaseEvents:[],pokemonReleaseLoaded:false,pokemonReleaseServerConfirmed:false,pokemonInventories:{older:null,younger:null},inventoryLoaded:{older:false,younger:false},inventoryError:{older:'',younger:''}};
-const {clockMinute,pausePolicy,nightWindow,nightResumeMillis,eligibleSlice,advanceEligible,eligibleElapsed,normalRestEnd,restEnd,normalWaitRemaining,manualWaitRemaining,waitingRemaining,totalPausedMillis,activeElapsed,videoStartedMillis,videoLimitOf,videoHistoryBaseline,videoDayRemaining,exceptionOffer,exceptionActive,cycleUsedMs,exceptionDebt,exceptionStartChange,closeExceptionChange,specialTotalMs,specialRestUntil,specialSession}=createTimerPolicy({model,ids,serverTimestamp:()=>dbApi.serverTimestamp()});
+const {clockMinute,pausePolicy,nightWindow,nightResumeMillis,eligibleSlice,advanceEligible,eligibleElapsed,normalRestEnd,restEnd,normalWaitRemaining,manualWaitRemaining,waitingRemaining,manualWaitPlan,totalPausedMillis,activeElapsed,videoStartedMillis,videoLimitOf,videoHistoryBaseline,videoDayRemaining,exceptionOffer,exceptionActive,cycleUsedMs,exceptionDebt,exceptionStartChange,closeExceptionChange,specialTotalMs,specialRestUntil,specialSession}=createTimerPolicy({model,ids,serverTimestamp:()=>dbApi.serverTimestamp()});
 let firebase, authApi, dbApi, auth, db, uid, role, paths, cleanups=[], busy=false, pendingStart=null, pendingEnd=null, editingId=null, lastSettingsHash='', historiesLastLoaded=0;
 let selectedDay=dayStart(Date.now()), historyTab='home', toastHandle=null, familyInitialized=false, pendingManual=null, pendingRestOverride=null;
 // v3.12.0 UI state: no Firestore write, shared selection across the collection views.
@@ -3014,17 +3014,19 @@ function openManualWait(id){
 }
 function updateManualPreview(){
   if(!pendingManual)return;
-  const n=Number($('manual-minutes').value);
-  const out=$('manual-preview');
-  if(!Number.isInteger(n)||n<1||n>1440){out.textContent='1〜1,440分の整数を入力してください。';return;}
+  const input=$('manual-minutes'),n=Number(input.value),out=$('manual-preview');
   const p=model.profiles[pendingManual];
   if(!p)return;
-  const proposed=advanceEligible(Date.now(),n*MIN,pausePolicy(),nightResumeMillis(p),Number(p.nightResumeWindowEnd)||0);
-  const manualUntil=isParentPage?proposed:Math.max(proposed,p.manualRestUntil||0,restEnd(p));
-  const effectiveUntil=Math.max(manualUntil,normalRestEnd(p));
-  const now=Date.now(),sample={...p,manualRestUntil:manualUntil,manualRestMinutes:n,manualRestSetAt:{toMillis:()=>now}};
-  const remaining=isParentPage?Math.max(normalWaitRemaining(p,now),manualWaitRemaining(sample,now)):Math.max(waitingRemaining(p,now),manualWaitRemaining(sample,now));
-  out.textContent=`保存後の待ち時間：あと${brief(remaining)}（${dateTime(effectiveUntil)}に再開予定）`; 
+  try{
+    const {remaining,effectiveUntil}=manualWaitPlan(p,n,role==='parent');
+    input.removeAttribute('aria-invalid');
+    out.classList.remove('invalid');
+    out.textContent=`保存後の待ち時間：あと${brief(remaining)}（${dateTime(effectiveUntil)}に再開予定）`;
+  }catch(e){
+    input.setAttribute('aria-invalid','true');
+    out.classList.add('invalid');
+    out.textContent=errorText(e);
+  }
 }
 async function saveManualWait(event){
   event.preventDefault();
@@ -3036,22 +3038,20 @@ async function saveManualWait(event){
       const ref=refProfile(id),snap=await tx.get(ref);
       if(!snap.exists())throw Error('子どものデータがありません。');
       const p=snap.data();
-      if(p.activeStart>0||videoStartedMillis(p)>0)throw Error('利用中は待ち時間を設定できません。');
-      const proposed=advanceEligible(Date.now(),n*MIN,pausePolicy(),nightResumeMillis(p),Number(p.nightResumeWindowEnd)||0);
-      if(role==='kid' && proposed<=restEnd(p))
-        throw Error('今の待ち時間より短く設定することはできません。延長する時間を入力してください。');
-      const newUntil=role==='parent'?proposed:Math.max(proposed,p.manualRestUntil||0,restEnd(p));
+      // Revalidate on every transaction attempt against the latest profile.
+      const {manualUntil:newUntil,effectiveUntil}=manualWaitPlan(p,n,role==='parent');
       tx.update(ref,{
         manualRestUntil:newUntil,manualRestMinutes:n,
         manualRestSetAt:dbApi.serverTimestamp(),manualRestSetBy:uid,manualRestSetRole:role,
         updatedAt:dbApi.serverTimestamp()
       });
       appendAudit(tx,'manual_set',id,p.manualRestUntil?dateTime(p.manualRestUntil):'未設定',`${n}分設定／${dateTime(newUntil)}まで`);
-      return Math.max(newUntil,normalRestEnd(p));
+      return effectiveUntil;
     });
     $('manual-dialog').close();pendingManual=null;
     toast(`${playerLabel(id)}：${dateTime(until)}まで待ち時間を設定しました`);
   });
+  if(pendingManual===id)updateManualPreview();
 }
 async function clearManualWait(){
   if(!isParentPage||role!=='parent'||!pendingManual)return;
@@ -3245,7 +3245,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.42.1').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.42.2').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast,playerLabel});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
