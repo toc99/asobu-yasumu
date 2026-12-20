@@ -2,7 +2,7 @@ import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc,collection,setDoc,getDoc,runTransaction,serverTimestamp,Timestamp} from 'firebase/firestore';
+import {doc,collection,setDoc,getDoc,updateDoc,runTransaction,serverTimestamp,Timestamp} from 'firebase/firestore';
 import {videoDayIndex} from '../video-cycle-policy.js';
 if(!process.env.FIRESTORE_EMULATOR_HOST){test('full reward claim integration requires emulator',{skip:true},()=>{});}else{
  const env=await initializeTestEnvironment({projectId:'demo-asobu-v316',firestore:{host:'127.0.0.1',port:8080,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
@@ -80,4 +80,24 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('full reward claim integration req
    assert.equal(inv.version,10);assert.equal(inv.owned['26'],undefined);
   }
  });
+ test('XP cap: daily bonus and existing experience or banked XP saturate at 1980',async()=>{
+  const today=videoDayIndex(Date.now());
+  for(const withBuddy of [true,false]){
+   const h='v3421-xp-cap-'+withBuddy,day=await seed(h,{daily:true,withBuddy,patch:{
+    dailyRewardHistory:{[today-1]:{usedMs:0,videoMs:0,limitMinutes:120,eligible:true,bonusXp:10}}}});
+   await env.withSecurityRulesDisabled(async c=>{
+    await updateDoc(ref(c.firestore(),h,'pokemonInventory','older'),withBuddy?{
+     experience:{previous_reward:1970,another_reward:10},bankedXp:4
+    }:{bankedXp:1970});
+   });
+   await assertSucceeds(claim(h,day,{daily:true,xp:15,rewardPatch:{bonusXp:10}}));
+   const inv=(await getDoc(ref(kid,h,'pokemonInventory','older'))).data();
+   if(withBuddy){
+    assert.equal(inv.experience.previous_reward,1980);
+    assert.equal(inv.experience.another_reward,10);
+    assert.equal(inv.bankedXp,0);
+   }else assert.equal(inv.bankedXp,1980);
+  }
+ });
+
 }

@@ -381,4 +381,66 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   }
  });
 
+ // Cross-layer contract: submit the actual client-generated daily record to
+ // the production Rules, not a second implementation of the expected record.
+ test('calculation parity: daily rollover bonus, penalty, prior relief and fraction boundaries',async()=>{
+  const today=videoDayIndex(Date.now()),day=today-1;
+  const fullHistory=Object.fromEntries(Array.from({length:7},(_,i)=>[day-7+i,{usedMs:0,videoMs:0,limitMinutes:120,eligible:true,nextPenaltyMinutes:i===6?30:0}]));
+  // Parent allowance 120, prior penalty 30, partial relief 10 -> 100 minutes.
+  const base={dailyLimitMinutes:120,dailyPenaltyEnabled:true,dailyBonusFromDay:day-3,dailyRewardCursor:day,dailyRewardFromDay:day-10,
+    dailyRewardHistory:fullHistory,dailyPenaltyRelief:{day,minutes:10}};
+  let i=0;
+  for(const [used,bonus,deduction] of [
+   [0,10,0],[50*MIN-1,10,0],[50*MIN,10,0],[50*MIN+1,5,0],
+   [75*MIN-1,5,0],[75*MIN,5,0],[75*MIN+1,0,0],
+   [100*MIN-1,0,0],[100*MIN,0,0],[100*MIN+1,0,0],
+   [102*MIN-1,0,0],[102*MIN,0,0],[102*MIN+1,0,3],
+   [130*MIN+1,0,31],[219*MIN+1,0,120],[300*MIN,0,120]
+  ]){
+   const h='parity-roll-'+i++;
+   await seed(h,{...base,dailyPlayUsage:{day,usedMs:used},dailyVideoUsage:{day,usedMs:Math.min(used,10*MIN)}});
+   await assertSucceeds(advanceReward(h));
+   const profile=(await getDoc(ref(kid,h))).data(),r=profile.dailyRewardHistory[day];
+   assert.equal(r.limitMinutes,100);assert.equal(r.bonusXp??0,bonus);assert.equal(r.nextPenaltyMinutes,deduction);
+   assert.equal(r.eligible,used<=100*MIN);assert.equal(Object.keys(profile.dailyRewardHistory).length,7);
+  }
+ });
+ test('calculation parity: active session across JST midnight with partial relief and millisecond timestamps',async()=>{
+  const today=videoDayIndex(Date.now()),day=today-1,boundary=today*86400000-32400000;
+  for(const mode of ['game','video']){
+   const h='parity-cross-'+mode;
+   const started=boundary-43*MIN-2001,paused=boundary-10*MIN-1;
+   // Timestamp nanoseconds exercise the same flooring as server-generated timestamps.
+   const fractional=t=>new Timestamp(Math.floor(t/1000),(t%1000)*1000000+123000);
+   const active=mode==='game'?{activeStart:started,deviceId:'sw1',startedAt:fractional(started)}:{videoStartedAt:fractional(started),videoDurationMinutes:30};
+   await seed(h,{dailyLimitMinutes:120,dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyBonusFromDay:day-1,
+    dailyPenaltyEnabled:true,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:30}},dailyPenaltyRelief:{day,minutes:10},
+    dailyPlayUsage:{day,usedMs:80*MIN},dailyVideoUsage:{day,usedMs:5*MIN},...active,
+    pauseCount:2,pauseTotalMs:3*MIN,dailyPlayPause:{day,usedMs:3*MIN},
+    videoDailyPause:mode==='video'?{day,usedMs:3*MIN}:videoDailyPauseReset(),pauseStartedAt:fractional(paused)});
+   await assertSucceeds(advanceReward(h));
+   const p=(await getDoc(ref(kid,h))).data(),r=p.dailyRewardHistory[day];
+   assert.equal(r.limitMinutes,100);assert.equal(r.usedMs,110*MIN+2000);assert.equal(r.nextPenaltyMinutes,11);
+   await assertSucceeds(finish(h));
+  }
+ });
+ test('calculation parity: mixed self-limit, penalty relief, pauses and switching do not exhaust the Rules budget',async()=>{
+  const now=Date.now(),day=videoDayIndex(now),slot=day%2===0?'even':'odd';
+  for(const [mode,target] of [['game','video'],['video','game']]){
+   const h='parity-switch-'+mode,start=now-5*MIN-123,paused=now-2*MIN-11;
+   const active=mode==='game'?{activeStart:start,deviceId:'sw1',startedAt:Timestamp.fromMillis(start)}:{videoStartedAt:Timestamp.fromMillis(start),videoDurationMinutes:30};
+   await seed(h,{dailyLimitMinutes:120,dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-10,
+    dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:40}},dailyPenaltyRelief:{day,minutes:5},
+    selfLimitMode:'tighten-only',selfLimitSchedule:{fromDay:day,minutes:60,previousMinutes:70},selfLimitByDay:{[slot]:{day,minutes:50}},
+    dailyPlayUsage:{day,usedMs:15*MIN},dailyVideoUsage:{day,usedMs:5*MIN},...active,
+    pauseCount:1,pauseStartedAt:Timestamp.fromMillis(paused)});
+   await assertSucceeds(finish(h,{target,sid:'switch'}));
+   const p=(await getDoc(ref(kid,h))).data();
+   assert.equal(p.dailyPlayUsage.usedMs,18*MIN+112);
+   assert.equal(p.dailyVideoUsage.usedMs,mode==='video'?8*MIN+112:5*MIN);
+   await new Promise(r=>setTimeout(r,5));
+   await assertSucceeds(finish(h,{sid:'end'}));
+  }
+ });
+
 }

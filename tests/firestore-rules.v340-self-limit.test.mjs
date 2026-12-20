@@ -96,4 +96,26 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('self-limit emulator required',{sk
    const x='self-limit-'+id;await seed(x,patch);await assertFails(raw(x,'older',60));
   }
  });
+ test('calculation parity: millisecond usage and partially relieved parent cap',async()=>{
+  const day=today(),m=60000;
+  for(const [id,used,minimum] of [['exact',30*m,30],['fraction',30*m+1,31]]){
+   const h='self-limit-parity-'+id;
+   await seed(h,{dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:90}},
+    dailyPenaltyRelief:{day,minutes:10},dailyPenaltyEnabled:true,dailyPlayUsage:{day,usedMs:used}});
+   // Parent quota is 120 - 90 + 10 = 40 minutes.
+   await assert.rejects(save(h,'older',41),/parent-cap/);
+   await assertFails(raw(h,'older',41));
+   await assert.rejects(save(h,'older',minimum-1),/already-used/);
+   await assertFails(raw(h,'older',minimum-1));
+   await assertSucceeds(save(h,'older',40));
+   await assertSucceeds(save(h,'older',minimum));
+   assert.equal(selfLimitAt((await api.getDoc(ref(db('older'),h,'profiles','older'))).data(),day),minimum);
+  }
+  const h='self-limit-parity-zero';
+  await seed(h,{dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:120}},
+   dailyPenaltyEnabled:true,dailyPlayUsage:{day,usedMs:0}});
+  await assert.rejects(save(h,'older',1),/parent-cap/);
+  await assertFails(raw(h,'older',1));
+ });
+
 }
