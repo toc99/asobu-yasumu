@@ -1,3 +1,5 @@
+import * as api from 'firebase/firestore';
+import {saveDailyParentStart} from '../daily-parent-start.js';
 import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -34,7 +36,7 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
    const charge=dailyPlayContribution(p,start,end,duration);
    const patch={activeStart:0,deviceId:null,startedAt:null,endedAt:null,videoStartedAt:null,videoDurationMinutes:0,pauseStartedAt:null,pauseCount:0,pauseTotalMs:0,dailyPlayPause:videoDailyPauseReset(),dailyPlayUsage:dailyPlayUsageAfter(p,end,charge),dailyVideoUsage:dailyVideoUsageAfter(p,end,game?0:charge),cycleUsedMs:0,cycleVideoUsedMs:0,updatedAt:serverTimestamp(),...(target?{lastSwitchSessionId:sid,...(target==='game'?{activeStart:end,deviceId:'sw1',startedAt:serverTimestamp()}:{videoStartedAt:serverTimestamp(),videoDurationMinutes:30,videoDailyPause:videoDailyPauseReset()})}:{restStart:end,restUntil:end,lastDuration:duration,lastSessionId:sid})};
    tx.update(ref(db,h),modify(patch));
-   tx.set(session(db,h,sid),modifySession({childId:'older',start,end,duration,activityType:game?'game':'video',deviceId:game?'sw1':'video',transition:!!target,exceptionPlay:false,pauseMs,pauseCount:p.pauseCount,dailyMode:true,dailyChargeMs:charge,createdAt:serverTimestamp(),createdBy:actor,edited:false}));
+   tx.set(session(db,h,sid),modifySession({childId:'older',start,end,duration,activityType:game?'game':'video',deviceId:game?p.deviceId:'video',transition:!!target,exceptionPlay:false,pauseMs,pauseCount:p.pauseCount,dailyMode:true,dailyChargeMs:charge,createdAt:serverTimestamp(),createdBy:actor,edited:false}));
   });
  }
  test('daily limit is enforced independently; child cannot reset counter or use legacy start',async()=>{
@@ -441,6 +443,36 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
    await new Promise(r=>setTimeout(r,5));
    await assertSucceeds(finish(h,{sid:'end'}));
   }
+ });
+
+ test('parent retro starts game/video atomically; elapsed counts once; child cannot use proxy',async()=>{
+  const day=videoDayIndex(Date.now()),h='v343-parent-retro';
+  await seed(h,{dailyPlayUsage:{day,usedMs:55*MIN},dailyVideoUsage:{day,usedMs:25*MIN}});
+  const startAt=Date.now()-10*MIN;
+  const options={db:parent,api,householdId:h,uid:'parent-user',childId:'older',mode:'video',start:startAt,deviceId:'sw1',recordIncident:true};
+  await assertFails(saveDailyParentStart({...options,db:kid,uid:'kid-user'}));
+  await assertFails(updateDoc(ref(parent,h),{activeStart:startAt,deviceId:'sw1',startedAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+  await assertSucceeds(saveDailyParentStart(options));
+  const p=(await getDoc(ref(parent,h))).data();
+  assert.equal(p.videoStartedAt.toMillis(),startAt);assert.equal(p.dailyPlayUsage.usedMs,55*MIN);
+  assert.equal((await getDoc(doc(parent,'households',h,'retroReports',p.retroReportId))).data().reviewStatus,'pending');
+  assert.equal((await getDoc(doc(parent,'households',h,'auditLogs',p.dailyParentStartAuditId))).data().action,'daily_parent_start');
+  await assert.rejects(saveDailyParentStart(options),/すでに利用中/);
+  await assertFails(finish(h,{target:'game'}));
+  await assertSucceeds(finish(h,{sid:'retro-video'}));
+  const ended=(await getDoc(ref(parent,h))).data(),row=(await getDoc(session(parent,h,'retro-video'))).data();
+  assert.equal(ended.dailyPlayUsage.usedMs,55*MIN+row.duration);assert.equal(ended.dailyVideoUsage.usedMs,25*MIN+row.duration);
+  await assert.rejects(saveDailyParentStart({...options,mode:'game',recordIncident:false}),/前回終了/);
+  await assertSucceeds(saveDailyParentStart({...options,childId:'younger',mode:'game',deviceId:'sw2',recordIncident:false}));
+  const g=(await getDoc(ref(parent,h,'younger'))).data();
+  assert.equal(g.activeStart,startAt);assert.equal(g.deviceId,'sw2');assert.equal(g.retroReportId,undefined);
+  const gameHouse='v343-parent-retro-game';
+  await seed(gameHouse,{dailyRewardCursor:day,dailyRewardFromDay:day-2,dailyRewardHistory:{}});
+  await assertSucceeds(saveDailyParentStart({...options,householdId:gameHouse,mode:'game',deviceId:'sw2'}));
+  await assertSucceeds(finish(gameHouse,{db:parent,actor:'parent-user',sid:'retro-game'}));
+  const gameRow=(await getDoc(session(parent,gameHouse,'retro-game'))).data();
+  assert.equal(gameRow.start,startAt);assert.equal(gameRow.deviceId,'sw2');
+
  });
 
 }

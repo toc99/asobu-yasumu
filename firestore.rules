@@ -942,6 +942,49 @@ service cloud.firestore {
         &&(entering?(c is int&&c>=1&&c<=240&&m.usedMs<c*60000&&n.get('videoDailyPause',{})==dailyResetPause())
           :n.get('videoDailyPause',dailyResetPause())==p.get('videoDailyPause',dailyResetPause()));
     }
+    function validDailyParentLastEnd(h,p,id,start) {
+      let sid=p.get('lastSessionId','');
+      return sid=='' || (exists(sessionPath(h,sid)) && get(sessionPath(h,sid)).data.childId==id
+        && get(sessionPath(h,sid)).data.end<=start);
+    }
+    function validDailyParentReport(h,p,n,id,start,stamp) {
+      let rid=n.get('retroReportId','');
+      let changed=n.diff(p).affectedKeys().hasAny(['retroReportId','retroReportStartedAt']);
+      return !changed || (rid!='' && rid!=p.get('retroReportId','') && n.retroReportStartedAt==stamp
+        && !exists(retroReportPath(h,rid)) && getAfter(retroReportPath(h,rid)).data.actualStartMs==start
+        && getAfter(retroReportPath(h,rid)).data.childId==id && getAfter(retroReportPath(h,rid)).data.source=='prompted'
+        && getAfter(retroReportPath(h,rid)).data.reportedAt==request.time);
+    }
+    function validDailyParentAudit(h,p,n,id) {
+      let aid=n.get('dailyParentStartAuditId','');
+      let path=/databases/$(database)/documents/households/$(h)/auditLogs/$(aid);
+      let a=getAfter(path).data;
+      return aid!='' && aid!=p.get('dailyParentStartAuditId','') && !exists(path)
+        && a.action=='daily_parent_start' && a.childId==id && a.actorUid==request.auth.uid
+        && a.actorRole=='parent' && a.createdAt==request.time
+        && a.sessionId==(n.diff(p).affectedKeys().hasAny(['retroReportId','retroReportStartedAt'])?n.retroReportId:'');
+    }
+    function validDailyParentStart(h,id) {
+      let p=resource.data;let n=request.resource.data;let now=request.time.toMillis();
+      let day=videoDay(now);let start=dailyStart(n);let c=dailyVideoConfigured(h);
+      let play=storedOnDay(p.get('dailyPlayUsage',{}),day);let video=storedOnDay(p.get('dailyVideoUsage',{}),day);
+      return dailyConfigured(p)&&dailyRewardReady(p)&&p.get('pauseStartedAt',null)==null
+        && start is int && start>=videoDayStart(now)&&start<=now-1000
+        && start>=p.get('restStart',0)&&start>=p.restUntil&&start>=p.get('manualRestUntil',0)
+        && validDailyParentLastEnd(h,p,id,start)
+        && video<=play && play<=start-videoDayStart(now)
+        && validUsageOnDay(n.dailyPlayUsage,day)&&n.dailyPlayUsage.usedMs==play
+        && validUsageOnDay(n.dailyVideoUsage,day)&&n.dailyVideoUsage.usedMs==video
+        && n.diff(p).affectedKeys().hasOnly(['activeStart','deviceId','startedAt','endedAt','videoStartedAt','videoDurationMinutes',
+          'pauseStartedAt','pauseTotalMs','pauseCount','dailyPlayUsage','dailyPlayPause','dailyVideoUsage','videoDailyPause','updatedAt',
+          'dailyParentStartAuditId','retroReportId','retroReportStartedAt'])
+        && n.updatedAt==request.time&&dailyCleanPause(n)&&n.videoDailyPause==dailyResetPause()
+        && n.get('endedAt',null)==null
+        && (n.activeStart>0?(n.deviceId in ['sw1','sw2']&&n.startedAt==request.time&&n.get('videoStartedAt',null)==null&&n.videoDurationMinutes==0):
+          (n.activeStart==0&&n.deviceId==null&&n.get('startedAt',null)==null&&n.videoStartedAt is timestamp&&c is int&&c>=1&&c<=240&&n.videoDurationMinutes==c))
+        && validDailyParentAudit(h,p,n,id)
+        && validDailyParentReport(h,p,n,id,start,n.activeStart>0?n.startedAt:n.videoStartedAt);
+    }
     function validDailyModeStart(h) {
       let p=resource.data;let n=request.resource.data;let now=request.time.toMillis();let c=dailyVideoConfigured(h);
       let day=videoDay(now);
@@ -1244,9 +1287,11 @@ service cloud.firestore {
     function validMemberProfileWrite(h,playerId,role,changed) {
       return (changed.hasAny(['dailyRewardCursor']) && (dailyRewardInit()||dailyRewardAdvance()))
         || (role=='parent' ? (
+          (dailyMode(resource.data)&&!dailyActive(resource.data)&&dailyActive(request.resource.data)
+            ? validDailyParentStart(h,playerId) : !changed.hasAny(['dailyParentStartAuditId']) &&
           dailyRewardParentChange() && (!dailyMode(resource.data)||!dailyTimeWrite()||dailyRewardReady(resource.data)) && (
           dailyMode(resource.data) && changed.hasAny(['lastSessionId','lastSwitchSessionId'])
-            ? validDailyModeFinish(h,playerId) : true)
+            ? validDailyModeFinish(h,playerId) : true))
           ) : (role=='kid' && (
           changed.hasAny(['dailyRewardLastClaimDay']) ? validDailyRewardProfileClaim(h,playerId) : (
           changed.hasAny(['rewardLastSessionId','rewardLastDayIndex']) ? validKidRewardProfileUpdate(h,playerId) : (
@@ -1284,7 +1329,7 @@ service cloud.firestore {
       let changed=request.resource.data.diff(resource.data).affectedKeys();
       let role=hasMemberRecord(h)?get(memberPath(h)).data.get('role',''):'';
       return id in ['older','younger'] &&
-        (!changed.hasAny(['dailyBonusFromDay','dailyPenaltyRelief']) || role=='parent') &&
+        (!changed.hasAny(['dailyBonusFromDay','dailyPenaltyRelief','dailyParentStartAuditId']) || role=='parent') &&
         (changed.hasAny(['selfLimitByDay'])
           ? ((role=='parent' || (role=='kid' && get(memberPath(h)).data.get('childId','')==id))
               && validSelfLimitDay(h,id,role,changed))
@@ -1395,7 +1440,7 @@ service cloud.firestore {
             (d.action in [
                'manual_set','manual_clear','forgotten_end','cheat_confirm',
                'cheat_honest','cheat_restore','start_backdated','start_corrected',
-               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override','daily_parent_stop','daily_penalty_waive'
+               'pokemon_release','rest_exception_grant','rest_exception_cancel','rest_override','daily_parent_stop','daily_penalty_waive','daily_parent_start'
              ] && auditActionTouchesProfile(h,d))
             || (d.action == 'history_edit' && d.childId in ['older','younger']
               && d.sessionId.size() > 0
@@ -2344,8 +2389,14 @@ service cloud.firestore {
           && existsAfter(profilePath(h,request.resource.data.childId))
           && getAfter(profilePath(h,request.resource.data.childId)).data.retroReportId==reportId
           && getAfter(profilePath(h,request.resource.data.childId)).data.retroReportStartedAt==request.resource.data.sessionStartedAt
-          && getAfter(profilePath(h,request.resource.data.childId)).data.activeStart==request.resource.data.actualStartMs
-          && getAfter(profilePath(h,request.resource.data.childId)).data.startedAt==request.resource.data.sessionStartedAt;
+          && ((getAfter(profilePath(h,request.resource.data.childId)).data.activeStart==request.resource.data.actualStartMs
+            && getAfter(profilePath(h,request.resource.data.childId)).data.startedAt==request.resource.data.sessionStartedAt)
+            || (isParent(h)&&request.resource.data.source=='prompted'
+              && dailyMode(getAfter(profilePath(h,request.resource.data.childId)).data)
+              && getAfter(profilePath(h,request.resource.data.childId)).data.activeStart==0
+              && getAfter(profilePath(h,request.resource.data.childId)).data.videoStartedAt==request.resource.data.sessionStartedAt
+              && request.resource.data.sessionStartedAt.toMillis()==request.resource.data.actualStartMs
+              && getAfter(profilePath(h,request.resource.data.childId)).data.updatedAt==request.time));
         allow update: if isParent(h)
           && resource.data.penaltyEventId==''
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
