@@ -1,24 +1,25 @@
-import {dailyParentStartEarliest,planDailyParentStart,saveDailyParentStart} from './daily-parent-start.js?v=3.43.0';
+import {saveDailyQuota,extensionRequestFor} from './daily-quota-store.js?v=3.46.0';
+import {dailyParentStartEarliest,planDailyParentStart,saveDailyParentStart} from './daily-parent-start.js?v=3.46.0';
 import {selfLimitCard,openSelfLimitDialog} from './self-limit-ui.js';
 import {saveSelfLimit} from './self-limit-store.js';
-import {createTimerPolicy} from './timer-policy.js?v=3.43.0';
-import {createTimerOperations} from './timer-operations.js?v=3.43.0';
+import {createTimerPolicy} from './timer-policy.js?v=3.46.0';
+import {createTimerOperations} from './timer-operations.js?v=3.46.0';
 import {firebaseConfig, householdId} from './firebase-config.js';
 import {POKEMON_NAMES,POKEDEX_TOTAL,officialPokedexUrl,pokemonNoFromClaim,pokemonName,loadExtendedPokemonNames} from './pokedex-data.js';
 import {EVOLUTION_TARGETS,evolutionStage} from './evolution-data.js';
-import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.43.0';
-import {effectivePausedMillis} from './pause-timing.js?v=3.43.0';
-import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.43.0';
-import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyTomorrowPreview,dailyOverrunMessage,dailyReliefPatch,dailyPlayOperationalLimit,dailyPlayOperationalExcess} from './video-cycle-policy.js?v=3.43.0';
-import {canResumeInMorning} from './early-resume-policy.js?v=3.43.0';
-import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.43.0';
-import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.43.0';
-import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.43.0';
-import {setupFeedback} from './feedback.js?v=3.43.0';
-import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.43.0';
-import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.43.0';
+import {APP_VERSION,RELEASE_NOTES} from './release-notes.js?v=3.46.0';
+import {effectivePausedMillis} from './pause-timing.js?v=3.46.0';
+import {totalCycleUseMs,restEndWithDebt,projectNextPlayableTime,carryoverForecast} from './cycle-policy.js?v=3.46.0';
+import {recordedVideoMillis,nextVideoUseMs,videoDayIndex,videoDayStart,videoDailyPauseReset,dailyVideoLimit,dailyVideoPauseAfterResume,dailyVideoContribution,dailyVideoUsageAfter,dailyVideoRemaining,dailyVideoDeadline,historicalVideoUsage,isDailyMode,dailyPlayLimit,dailyPlayRemaining,dailyPlayDeadline,dailyPlayUsageAfter,dailyPlayContribution,dailyPlayPauseAfterResume,initialDailyUsage,dailyRewardInit,dailyRewardAdvance,dailyRewardXp,dailyRewardCandidates as availableDailyRewardDays,dailyPenaltyMinutes,dailyPlayEffectiveLimit,dailyPlayExcess,dailyTomorrowPreview,dailyOverrunMessage,dailyReliefPatch,dailyPlayOperationalLimit,dailyPlayOperationalExcess,dailyScheduledLimit,dailyExtraMinutes,dailyPlayUsed,dailyVideoActive,dailyVideoRecorded,HOLIDAY_COVERAGE_END} from './video-cycle-policy.js?v=3.46.0';
+import {canResumeInMorning} from './early-resume-policy.js?v=3.46.0';
+import {legacyEvolutionRecoveryCandidates} from './evolution-recovery.js?v=3.46.0';
+import {releaseCountOptions,chooseRandomPokemon} from './pokemon-release-policy.js?v=3.46.0';
+import {canOpenOfficialPokedex} from './pokedex-link-policy.js?v=3.46.0';
+import {setupFeedback} from './feedback.js?v=3.46.0';
+import {loadAuthorizedPokemonInventories} from './backup-data.js?v=3.46.0';
+import {sameRetroSession,unresolvedNotices,availablePenalty,RETRO_PENALTY_THRESHOLD} from './retro-policy.js?v=3.46.0';
 
-import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.43.0';
+import {parseParentIdentities,parentNameFor,parentDisplayName} from './parent-identities.js?v=3.46.0';
 
 const $ = id => document.getElementById(id);
 const rolePage = document.body.dataset.role;
@@ -159,7 +160,7 @@ function appendAudit(writer,action,childId,before,after,sessionId=''){
   writer.set(auditRef(),{action,childId,actorUid:uid,actorRole:role,createdAt:dbApi.serverTimestamp(),
     before:truncate(before),after:truncate(after),sessionId:sessionId||''});
 }
-const AUDIT_ACTIONS={daily_parent_start:'日次モードの保護者代理開始',daily_penalty_waive:'日次上限の削減を解除',daily_parent_stop:'日次モードの保護者終了',play_pause:'ゲーム・動画の一時停止',play_resume:'ゲーム・動画の再開',pokemon_release:'ポケモンを逃がす',start_backdated:'開始忘れを遡及入力',start_corrected:'ゲーム開始時刻の訂正',start:'ゲーム開始',end:'ゲーム終了',undo_start:'開始取り消し',undo_end:'終了取り消し',
+const AUDIT_ACTIONS={daily_calendar:'曜日・特別日の上限設定',daily_extension_request:'追加時間を申請',daily_extension_grant:'追加時間を付与',daily_extension_approved:'追加時間申請を承認',daily_extension_rejected:'追加時間申請を見送り',daily_parent_start:'日次モードの保護者代理開始',daily_penalty_waive:'日次上限の削減を解除',daily_parent_stop:'日次モードの保護者終了',play_pause:'ゲーム・動画の一時停止',play_resume:'ゲーム・動画の再開',pokemon_release:'ポケモンを逃がす',start_backdated:'開始忘れを遡及入力',start_corrected:'ゲーム開始時刻の訂正',start:'ゲーム開始',end:'ゲーム終了',undo_start:'開始取り消し',undo_end:'終了取り消し',
   manual_set:'手動待ち時間の設定',manual_clear:'手動待ち時間の解除',rest_override:'保護者による残り休憩の短縮',activity_request:'報酬申請',activity_approve:'報酬承認',activity_reject:'報酬却下',night_resume:'夜間の前倒し再開',forgotten_end:'終了忘れ修正',
   rest_exception_grant:'休憩中の特例許可',rest_exception_cancel:'未使用の特例取消',mode_switch:'ゲーム・動画の切替',history_edit:'履歴修正',settings_update:'保護者設定の変更',family_init:'家族の初期化',video_start:'動画視聴開始',video_stop:'動画視聴終了',pokemon_claim:'ポケモンをゲット',cheat_confirm:'ズル確認・休憩修正',cheat_honest:'正直な申告・休憩修正',cheat_restore:'誤判定の解除'};
 function renderAudit(){const node=$('audit-list');if(!node)return;
@@ -2233,8 +2234,8 @@ function renderPlayers(now=Date.now()){
     const dailyMode=isDailyMode(p),dailyLeft=dailyPlayRemaining(p,now),dailyExhausted=dailyMode&&dailyLeft<=0;
     const deduction=dailyPenaltyMinutes(p,now);
     const dailyBadge=dailyMode?`<div class="video-box"><div class="video-head">1日の利用上限 <small>${dailyPlayOperationalLimit(p,now)}分</small></div>
-      ${deduction?`<p class="video-note">通常 ${dailyPlayLimit(p)}分 − 昨日の超過分 ${deduction}分（今日のみ）</p>`:''}
-      <p class="video-note" data-daily-play>今日の残り ${hms(dailyLeft)}</p>
+      ${deduction?`<p class="video-note">通常 ${dailyScheduledLimit(p,videoDayIndex(now))}分 − 昨日の超過分 ${deduction}分（今日のみ）</p>`:''}
+      ${dailyQuotaControls(p,id,now)}<p class="video-note" data-daily-play>今日の残り ${hms(dailyLeft)}</p>
       <p class="daily-penalty-status" data-daily-penalty ${!isParentPage&&dailyPlayExcess(p,now)>0?'hidden':''}>${safe(dailyPenaltyStatus(p,now))}</p>
       ${dailyExhausted&&st!=='ready'?'<strong>今日の時間はおしまい。今終わろう。</strong>':''}
       ${isParentPage&&deduction?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を一部・すべて解除</button>`:''}</div>`:'';
@@ -2525,17 +2526,20 @@ function renderParentDashboard(now=Date.now()){
   const feedbackOpen=Number(feedbackCountText.match(/[0-9]+/)?.[0]||0);
   const retroPending=model.retroReports.filter(x=>x.reviewStatus==='pending').length;
   const thresholds=model.retroReportsLoaded?ids.filter(id=>unresolvedNotices(model.retroReports,id,now).length>=RETRO_PENALTY_THRESHOLD).length:0;
-  const actionCount=total+retroPending+thresholds;
+  const extensionPending=ids.filter(id=>extensionRequestFor(model.profiles[id],videoDayIndex(now))?.status==='pending').length;
+  const actionCount=total+retroPending+thresholds+extensionPending;
   setParentNavCount('parent-nav-actions',actionCount);
   if($('parent-home-actions'))$('parent-home-actions').textContent=model.activityLoaded&&model.retroReportsLoaded?actionCount+'件':'確認中';
   if($('parent-home-feedback'))$('parent-home-feedback').textContent=feedbackCountText.includes('件')?feedbackOpen+'件':'確認中';
   const actionParts=[];
+  if(extensionPending)actionParts.push('追加時間申請 '+extensionPending+'件');
   if(retroPending)actionParts.push('開始忘れの申告 '+retroPending+'件');
   if(thresholds)actionParts.push('指摘3回の判断 '+thresholds+'件');
   if(total)actionParts.push('活動の承認待ち '+total+'件'+(stale?'（24時間以上 '+stale+'件）':''));
   if(feedbackOpen)actionParts.push('いけんばこ・要確認 '+feedbackOpen+'件');
   $('parent-action-summary').textContent=!model.activityLoaded||!model.retroReportsLoaded||!feedbackCountText.includes('件')?'申請状況を確認中…':actionParts.length?actionParts.join(' ／ '):'現在、未対応の申請・申告・意見はありません';
   $('dashboard-sync-status').textContent=canOperate()?'クラウド確認済み':'通信・同期を確認中';
+  renderDailyQuotaReport(now);parentQuotaAlerts(now);
   if(!model.ready){container.innerHTML='<p class="empty">家族の情報を読み込み中…</p>';return;}
   const opened=new Set([...container.querySelectorAll('details[data-home-actions][open]')].map(el=>el.dataset.homeActions));
   const active=document.activeElement,activeCard=active?.closest?.('[data-home-actions]');
@@ -2552,7 +2556,7 @@ function renderParentDashboard(now=Date.now()){
     const detail=st==='resting'?`残り ${brief(waitingRemaining(p,now))}`:st==='playing'?`開始から ${brief(gameDuration(p,now))}`:st==='watching'?`視聴時間 ${brief(videoElapsed(p,now))}`:isDailyMode(p)&&dailyPlayRemaining(p,now)<=0?'今日の利用時間を使い切りました':'ゲーム・動画を開始できます';
     const carry=nightCarryoverInfo(p,now);
     const retroControl=isDailyMode(p)&&st==='ready'?dailyParentStartButton(id):!isDailyMode(p)&&(st==='playing'||st==='ready')?`<button type="button" class="btn outline" data-retro-start="${id}" ${busy||!canOperate()?'disabled':''}>開始時刻を${st==='playing'?'修正':'後から入力'}</button>`:'';
-    return `<article class="ui-person-summary ${id}"><div class="parent-person-head"><strong>${safe(playerLabel(id))}</strong><span class="ui-person-state ${st}">${state}</span></div><div class="parent-person-time">${safe(detail)}</div>${carry?`<small class="night-carryover-summary">${safe(carry.message)}</small>`:''}<small>今日の合計 ${brief(todayTotal(id,now))}</small>${isDailyMode(p)?`<small>日次上限 ${dailyPlayOperationalLimit(p,now)}分／残り ${hms(dailyPlayRemaining(p,now))}</small>${dailyPenaltyMinutes(p,now)?`<small>本日削減 ${dailyPenaltyMinutes(p,now)}分（通常 ${dailyPlayLimit(p)}分）</small>`:''}<small class="daily-penalty-status">${safe(dailyPenaltyStatus(p,now))}</small>${dailyPlayExcess(p,now)>=30*MIN||((p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.usedMs||0)-(p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.limitMinutes||0)*MIN>=30*MIN)?'<strong class="daily-penalty-status">30分以上の超過あり。利用状況を確認してください。</strong>':''}`:''}${exceptionActive(p)?'<small>特例利用中（終了後に休憩を繰り越し）</small>':''}<details class="parent-person-actions" data-home-actions="${id}" ${opened.has(id)?'open':''}><summary>その他の操作</summary><div>${restOverrideControl}${exceptionControl}${retroControl}${isDailyMode(p)&&dailyPenaltyMinutes(p,now)?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を一部・すべて解除</button>`:''}<button type="button" class="btn outline" data-parent-view="home" data-focus-target="players">時間の詳細・調整</button></div></details></article>`;
+    return `<article class="ui-person-summary ${id}"><div class="parent-person-head"><strong>${safe(playerLabel(id))}</strong><span class="ui-person-state ${st}">${state}</span></div><div class="parent-person-time">${safe(detail)}</div>${carry?`<small class="night-carryover-summary">${safe(carry.message)}</small>`:''}<small>今日の合計 ${brief(todayTotal(id,now))}</small>${isDailyMode(p)?`<small>日次上限 ${dailyPlayOperationalLimit(p,now)}分／残り ${hms(dailyPlayRemaining(p,now))}</small>${dailyPenaltyMinutes(p,now)?`<small>本日削減 ${dailyPenaltyMinutes(p,now)}分（通常 ${dailyScheduledLimit(p,videoDayIndex(now))}分）</small>`:''}<small class="daily-penalty-status">${safe(dailyPenaltyStatus(p,now))}</small>${dailyPlayExcess(p,now)>=30*MIN||((p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.usedMs||0)-(p.dailyRewardHistory?.[String(videoDayIndex(now)-1)]?.limitMinutes||0)*MIN>=30*MIN)?'<strong class="daily-penalty-status">30分以上の超過あり。利用状況を確認してください。</strong>':''}`:''}${exceptionActive(p)?'<small>特例利用中（終了後に休憩を繰り越し）</small>':''}<details class="parent-person-actions" data-home-actions="${id}" ${opened.has(id)?'open':''}><summary>その他の操作</summary><div>${restOverrideControl}${exceptionControl}${retroControl}${isDailyMode(p)?dailyQuotaControls(p,id,now):''}${isDailyMode(p)&&dailyPenaltyMinutes(p,now)?`<button type="button" class="btn outline" data-daily-penalty-waive="${id}" ${busy||!canOperate()?'disabled':''}>今日の削減を一部・すべて解除</button>`:''}<button type="button" class="btn outline" data-parent-view="home" data-focus-target="players">時間の詳細・調整</button></div></details></article>`;
   }).join('');
   if(activeCard){const next=[...container.querySelectorAll('[data-home-actions]')].find(el=>el.dataset.homeActions===activeCard.dataset.homeActions);const target=activeKey?[...next?.querySelectorAll('button')||[]].find(el=>el.getAttribute(activeKey)===activeValue):next?.querySelector('summary');target?.focus({preventScroll:true});}
 }
@@ -2560,7 +2564,7 @@ function playerLayoutSignature(now=Date.now()){
   if(!model.ready)return '';
   return JSON.stringify({online:canOperate(),busy,selfLimitChildId,day:rewardDayIndex(now),kids:ids.map(id=>{
     const p=model.profiles[id]||{};
-    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,videoDayRemaining(p,now)<=0,dailyVideoLimit(model.settings),p.dailyVideoUsage?.day,p.dailyVideoUsage?.usedMs,p.videoDailyPause?.usedMs,p.playMode,p.dailyLimitMinutes,p.selfLimitMode,p.selfLimitByDay,p.selfLimitSchedule,p.dailyPenaltyEnabled,p.dailyPenaltyWaivedDay,dailyPenaltyMinutes(p,now),p.dailyPlayUsage?.day,p.dailyPlayUsage?.usedMs,p.dailyPlayPause?.usedMs,dailyPlayRemaining(p,now)<=0,
+    return [id,status(p,now),ageModeFor(p,now),p.activeStart,videoStartedMillis(p),pauseStartedMillis(p),p.pauseTotalMs,p.pauseCount,videoDueMillis(p,now)<=now,videoDayRemaining(p,now)<=0,dailyVideoLimit(model.settings),p.dailyVideoUsage?.day,p.dailyVideoUsage?.usedMs,p.videoDailyPause?.usedMs,p.playMode,p.dailyLimitMinutes,p.selfLimitMode,p.selfLimitByDay,p.selfLimitSchedule,p.dailyPenaltyEnabled,p.dailyPenaltyWaivedDay,dailyPenaltyMinutes(p,now),p.dailyCalendar,p.dailyExtra,p.dailyExtensionRequest,p.dailyPlayUsage?.day,p.dailyPlayUsage?.usedMs,p.dailyPlayPause?.usedMs,dailyPlayRemaining(p,now)<=0,
       p.restUntil,p.restStart,p.lastDuration,p.manualRestUntil,p.manualRestMinutes,
       p.lastSessionId,p.rewardLastDayIndex,p.rewardBlockedSessionId,p.rewardLastSessionId,
       p.rewardSuspendedUntil,stampMillis(p.updatedAt),
@@ -2630,7 +2634,7 @@ function render(now=Date.now()){
   if(!isParentPage)renderKidNextAction(now);
   if(isParentPage){
     if(Math.floor(now/1000)%10===0){renderParentDashboard(now);}
-    if(parentView==='reports'&&Math.floor(now/1000)%10===0){renderWeek();renderHistory();}
+    if(parentView==='reports'&&Math.floor(now/1000)%10===0){renderWeek();renderHistory();renderDailyQuotaReport(now);}
   }else if(kidView==='more'&&Math.floor(now/1000)%10===0){renderWeek();renderHistory();}
   checkRestNotices(now);checkVideoNotices(now);checkDailyPlayNotices(now);showReleaseNotice();
 }
@@ -2643,7 +2647,7 @@ function listenerError(e){
   toast('クラウドの接続が切れました。再接続して最新状態を確認してください。');render();
 }
 function unsubscribeListeners(){cleanups.forEach(fn=>{try{fn();}catch{}});cleanups=[];}
-function disconnect(){dailyParentStartChild=null;$('daily-parent-start-dialog')?.close();selfLimitChildId=null;document.getElementById('self-limit-dialog')?.close();parentIdentities=null;renderParentIdentity();unsubscribeListeners();feedbackUi?.stop();googleHomeUi?.stop();model.profiles={};model.sessions=[];model.presence=null;model.ready=false;model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;model.auditLogs=[];model.retroReports=[];model.retroReportsLoaded=false;model.retroReportsServerConfirmed=false;renderRetroAdmin();model.reportSessions=[];model.reportLoaded=false;model.reportFromCache=true;model.reportTruncated=false;model.rewards=[];model.rewardsLoaded=false;model.rewardsServerConfirmed=false;model.activityRequests=[];model.activityLoaded=false;model.activityServerConfirmed=false;model.bonusGrants=[];model.bonusLoaded=false;model.bonusServerConfirmed=false;model.pokemonReleaseEvents=[];model.pokemonReleaseLoaded=false;model.pokemonReleaseServerConfirmed=false;pokemonReleasePending=null;model.pokemonInventories={older:null,younger:null};model.inventoryLoaded={older:false,younger:false};model.inventoryError={older:'',younger:''};previousRest.clear();if($('team-picker')?.open)$('team-picker').close();editingTeamSlot=null;renderFavoriteTeam();renderBonuses();retryAfterError=false;renderReport();}
+function disconnect(){quotaDialogChild=null;quotaDialogAction=null;$('quota-dialog')?.close();dailyParentStartChild=null;$('daily-parent-start-dialog')?.close();selfLimitChildId=null;document.getElementById('self-limit-dialog')?.close();parentIdentities=null;renderParentIdentity();unsubscribeListeners();feedbackUi?.stop();googleHomeUi?.stop();model.profiles={};model.sessions=[];model.presence=null;model.ready=false;model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;model.auditLogs=[];model.retroReports=[];model.retroReportsLoaded=false;model.retroReportsServerConfirmed=false;renderRetroAdmin();model.reportSessions=[];model.reportLoaded=false;model.reportFromCache=true;model.reportTruncated=false;model.rewards=[];model.rewardsLoaded=false;model.rewardsServerConfirmed=false;model.activityRequests=[];model.activityLoaded=false;model.activityServerConfirmed=false;model.bonusGrants=[];model.bonusLoaded=false;model.bonusServerConfirmed=false;model.pokemonReleaseEvents=[];model.pokemonReleaseLoaded=false;model.pokemonReleaseServerConfirmed=false;pokemonReleasePending=null;model.pokemonInventories={older:null,younger:null};model.inventoryLoaded={older:false,younger:false};model.inventoryError={older:'',younger:''};previousRest.clear();if($('team-picker')?.open)$('team-picker').close();editingTeamSlot=null;renderFavoriteTeam();renderBonuses();retryAfterError=false;renderReport();}
 async function recheckConnection(){
   if(!navigator.onLine){model.profilesServerConfirmed=false;model.settingsServerConfirmed=false;render();return;}
   if(reconnecting)return reconnecting;
@@ -2815,6 +2819,110 @@ function openRetroStart(id){
   if(selfChoice)selfChoice.checked=true;
   if($('retro-parent-incident'))$('retro-parent-incident').checked=false;
   updateRetroPreview();$('retro-start-dialog').showModal();
+}
+let quotaDialogChild=null,quotaDialogAction=null;
+function dailyQuotaControls(p,id,now){
+ const day=videoDayIndex(now),r=extensionRequestFor(p,day),extra=dailyExtraMinutes(p,day),disabled=busy||!canOperate()?'disabled':'';
+ const info=extra?`<small>今日の追加時間：${extra}分</small>`:'';
+ if(isParentPage)return info+`<button type="button" class="btn outline" data-quota-action="calendar:${id}" ${disabled}>曜日・特別日の上限</button><button type="button" class="btn outline" data-quota-action="grant:${id}" ${disabled}>今日だけ時間を追加</button>`+
+ (r?.status==='pending'?`<div class="manual-info"><strong>追加時間の申請：${r.minutes}分</strong><p>${safe(r.reason||'理由なし')}</p><button type="button" class="btn primary" data-quota-action="approve:${id}" ${disabled}>承認</button> <button type="button" class="btn outline" data-quota-action="reject:${id}" ${disabled}>見送り</button></div>`:'');
+ if(role!=='kid'||selfLimitChildId&&selfLimitChildId!==id)return info;
+ return info+(r?.status==='pending'?'<small>おうちの人に おねがい中</small>':r?.status==='approved'?'<small>おうちの人が じかんを ふやしたよ</small>':r?.status==='rejected'?'<small>今回は ふやさないよ</small>':'')+
+ `<button type="button" class="btn outline" data-quota-action="request:${id}" ${disabled||r?.status==='pending'?'disabled':''}>もうすこし あそびたい</button>`;
+}
+const quotaDayText=day=>new Date(day*DAY).toISOString().slice(0,10);
+const quotaDateDay=value=>Math.floor(Date.parse(value+'T00:00:00Z')/DAY);
+function quotaCompatibility(){
+ return confirm('全端末をv3.46.0に更新し、Google Home通知・音声タイマーの自宅サーバー側も更新済みですか？\n古い版では日別上限・追加分を正しく計算できない場合があります。');
+}
+function openDailyQuota(action,id){
+ const p=model.profiles[id],day=videoDayIndex(Date.now());
+ if(!p||!isDailyMode(p)||!canOperate()||busy||!ids.includes(id))return;
+ if(action==='request'?isParentPage||role!=='kid'||selfLimitChildId&&selfLimitChildId!==id:!isParentPage||role!=='parent')return;
+ if(['approve','reject'].includes(action)){
+  const r=extensionRequestFor(p,day);if(r?.status!=='pending')return;
+  if(action==='approve'&&!quotaCompatibility())return;
+  if(!confirm(playerLabel(id)+'：'+r.minutes+'分の申請を'+(action==='approve'?'承認':'見送り')+'しますか？'))return;
+  return runLocked(async()=>{await syncDailyRewardProfile(id);await saveDailyQuota({db,api:dbApi,householdId,uid,id,action,expectedRequest:stampMillis(r.requestedAt)});toast('申請に反映しました。');});
+ }
+ quotaDialogChild=id;quotaDialogAction=action;
+ $('quota-title').textContent=playerLabel(id)+'：'+(action==='calendar'?'曜日・特別日設定':action==='grant'?'今日だけ時間を追加':'もうすこし あそびたい');
+ $('quota-calendar-fields').classList.toggle('hidden',action!=='calendar');
+ $('quota-extension-fields').classList.toggle('hidden',action==='calendar');
+ $('quota-reason-label').classList.toggle('hidden',action!=='request');
+ $('quota-minutes').disabled=action==='calendar';$('quota-reason').disabled=action!=='request';
+ for(const x of $('quota-calendar-fields').querySelectorAll('input,textarea'))x.disabled=action!=='calendar';
+ const c=p.dailyCalendar||{},base=dailyPlayLimit(p);
+ $('quota-enabled').checked=c.enabled===true;
+ for(const key of ['weekday','saturday','holiday','vacationMinutes'])$('quota-'+key).value=c[key]||base;
+ $('quota-vacationFrom').value=c.vacationFrom>0?quotaDayText(c.vacationFrom):'';
+ $('quota-vacationTo').value=c.vacationTo>0?quotaDayText(c.vacationTo):'';
+ $('quota-dates').value=Object.entries(c.dates||{}).filter(([d])=>Number(d)>day).sort((a,b)=>Number(a[0])-Number(b[0])).map(([d,n])=>quotaDayText(Number(d))+' '+n).join('\n');
+ $('quota-minutes').value=15;$('quota-reason').value='';
+ $('quota-help').textContent=action==='calendar'?'翌日から適用します。祝日データは'+HOLIDAY_COVERAGE_END+'まで。特別日は日付と分数を1行ずつ（最大24件）。特別日＞長期休暇＞曜日・祝日の順。':action==='grant'?'今日の合計上限に追加します。動画の個別上限・自主制限は自動解除しません。':'おうちの人がOKしたら、きょうの時間がふえるよ。';
+ $('quota-dialog').showModal();
+}
+async function submitDailyQuota(e){
+ e.preventDefault();const id=quotaDialogChild,action=quotaDialogAction;
+ if(!id||!canOperate()||busy)return;
+ const day=videoDayIndex(Date.now());let config;
+ try{
+  if(action==='calendar'){
+   const dates={};
+   for(const row of $('quota-dates').value.trim().split(/\n/).filter(Boolean)){
+    const m=row.trim().match(/^(\d{4}-\d{2}-\d{2})\s+(\d+)$/);if(!m)throw Error('特別日は YYYY-MM-DD 分数 で入力してください。');
+    const d=quotaDateDay(m[1]);if(!Number.isInteger(d)||quotaDayText(d)!==m[1]||d<=day||Object.hasOwn(dates,d))throw Error('特別日は翌日以降の重複しない日付を指定してください。');dates[d]=Number(m[2]);
+   }
+   const from=$('quota-vacationFrom').value,to=$('quota-vacationTo').value;
+   if(!!from!==!!to)throw Error('長期休暇の開始日と終了日を両方入力してください。');
+   config={enabled:$('quota-enabled').checked,weekday:Number($('quota-weekday').value),saturday:Number($('quota-saturday').value),holiday:Number($('quota-holiday').value),vacationFrom:from?quotaDateDay(from):0,vacationTo:to?quotaDateDay(to):0,vacationMinutes:Number($('quota-vacationMinutes').value),dates};
+  }
+ }catch(err){return toast(err.message);}
+ if(action!=='request'&&!quotaCompatibility())return;
+ const minutes=Number($('quota-minutes').value),reason=$('quota-reason').value.trim();
+ await runLocked(async()=>{await syncDailyRewardProfile(id);await saveDailyQuota({db,api:dbApi,householdId,uid,id,action,config,minutes,reason});$('quota-dialog').close();toast(action==='request'?'おうちの人に おねがいしたよ。':'設定を反映しました。');});
+}
+let parentQuotaNoticeEnabled=storedFlag('asobu.parent.quota-notice',false);
+function parentQuotaAlerts(now){
+ const root=$('quota-alerts');if(!root||!isParentPage)return;
+ const day=videoDayIndex(now),alerts=[];
+ if(!canOperate()){root.innerHTML='';delete root.dataset.signature;return;}
+ for(const id of ids){
+  const p=model.profiles[id];if(!isDailyMode(p))continue;
+  const r=extensionRequestFor(p,day),over=dailyPlayExcess(p,now);
+  if(r?.status==='pending')alerts.push({id,key:'request:'+stampMillis(r.requestedAt),title:playerLabel(id)+'：追加時間 '+r.minutes+'分の申請',html:`<p>${safe(r.reason||'理由なし')}</p><button type="button" class="btn primary" data-quota-action="approve:${id}">承認</button> <button type="button" class="btn outline" data-quota-action="reject:${id}">見送り</button>`});
+  if(over>=5*MIN)alerts.push({id,key:'over:'+day+':'+(over>=30*MIN?30:5),title:playerLabel(id)+'：今日の利用上限を'+(over>=30*MIN?'30分':'5分')+'以上超過'});
+  const y=p.dailyRewardHistory?.[String(day-1)];if(y&&y.usedMs>y.limitMinutes*MIN)alerts.push({id,key:'yesterday:'+day,title:playerLabel(id)+'：昨日の上限超過（'+brief(y.usedMs-y.limitMinutes*MIN)+'）'});
+  if(model.retroReportsLoaded){const pending=model.retroReports.filter(r=>r.childId===id&&r.reviewStatus==='pending');if(pending.length)alerts.push({id,key:'retro:'+pending.map(r=>r.reportId).sort().join(','),title:playerLabel(id)+'：開始忘れの確認待ち '+pending.length+'件'});}
+ }
+ if(root.dataset.signature!==JSON.stringify(alerts)){root.dataset.signature=JSON.stringify(alerts);root.innerHTML=alerts.length?'<div class="manual-info"><strong>確認が必要な利用状況</strong>'+alerts.map(a=>`<p>${safe(a.title)}</p>${a.html||''}`).join('')+'</div>':'';}
+ if(parentQuotaNoticeEnabled&&!document.hidden&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
+  for(const a of alerts){
+   const key='asobu.quota.notice:'+householdId+':'+a.id+':'+a.key;
+   const yesterday=model.profiles[a.id]?.dailyRewardHistory?.[String(day-1)];
+   const legacyDay=a.key==='over:'+day+':30'?day:a.key==='yesterday:'+day&&yesterday&&yesterday.usedMs-yesterday.limitMinutes*MIN>=30*MIN?day-1:null;
+   const legacyKey=legacyDay===null?null:'asobu.daily-parent-over:'+householdId+':'+a.id+':'+legacyDay;
+   let legacySent=false;try{legacySent=legacyKey!==null&&localStorage.getItem(legacyKey)==='1';}catch{}
+   if(storedFlag(key)||noticeDedup.has(key)||legacySent)continue;
+   noticeDedup.add(key);saveFlag(key,true);
+   if(legacyKey)try{localStorage.setItem(legacyKey,'1');}catch{}
+   systemNotice('あそぶ・やすむ：確認事項',a.title,key);
+  }
+ }
+}
+function renderDailyQuotaReport(now=Date.now()){
+ const node=$('daily-quota-report');if(!node||!isParentPage)return;
+ const day=videoDayIndex(now),opened=new Set([...node.querySelectorAll('details[open]')].map(x=>x.dataset.reportChild));
+ node.innerHTML=ids.filter(id=>isDailyMode(model.profiles[id])).map(id=>{
+  const p=model.profiles[id],used=dailyPlayUsed(p,now),video=dailyVideoRecorded(p,now)+dailyVideoActive(p,now),limit=dailyPlayEffectiveLimit(p,now);
+  const records=Object.entries(p.dailyRewardHistory||{}).filter(([d])=>Number(d)>=day-7&&Number(d)<day).sort((a,b)=>Number(b[0])-Number(a[0]));
+  const over=used>limit*MIN,alerts=records.filter(([,r])=>r.usedMs>r.limitMinutes*MIN);
+  const total=records.reduce((sum,[,r])=>sum+r.usedMs,0),weekVideo=records.reduce((sum,[,r])=>sum+r.videoMs,0);
+  const pending=extensionRequestFor(p,day)?.status==='pending';
+  const incidents=model.retroReports.filter(r=>r.childId===id&&r.reviewStatus==='pending').length;
+  return `<article class="report-card"><h3>${safe(playerLabel(id))}</h3><p>今日：ゲーム ${brief(Math.max(0,used-video))} ／ 動画 ${brief(video)} ／ 合計 ${brief(used)} / ${limit}分</p>${over?'<strong class="daily-penalty-status">上限超過 '+safe(brief(used-limit*MIN))+'</strong>':''}${pending?'<strong>追加時間の申請あり</strong>':''}${incidents?'<strong>開始忘れの確認待ち '+incidents+'件</strong>':''}
+   <p>直近7日の確定記録：${records.length}日 ／ 上限超過 ${alerts.length}日<br>合計 ${brief(total)}（ゲーム ${brief(Math.max(0,total-weekVideo))}／動画 ${brief(weekVideo)}）</p><details data-report-child="${id}" ${opened.has(id)?'open':''}><summary>日別の実績・翌日削減</summary>${records.map(([d,r])=>`<p>${quotaDayText(Number(d))}　${brief(r.usedMs)} / ${r.limitMinutes}分　${r.eligible?'報酬対象':'報酬対象外'}${r.nextPenaltyMinutes?' ／ 超過による翌日削減候補 '+r.nextPenaltyMinutes+'分':''}</p>`).join('')||'<p>確定記録がありません</p>'}</details></article>`;
+ }).join('')||'<p>制限時間モードの対象がありません。</p>';
 }
 let dailyParentStartChild=null;
 function dailyParentStartButton(id){return `<button type="button" class="btn outline" data-daily-parent-start="${id}" ${busy||!canOperate()?'disabled':''}>開始時刻を指定して代理開始</button>`;}
@@ -3292,7 +3400,7 @@ async function heartbeat(){if(isParentPage||!uid||!document.visibilityState||doc
 function initUiEvents(){
   feedbackUi=setupFeedback({dbApi,db,householdId,canOperate,playerLabel,toast,parentName:actorUid=>parentDisplayName(parentIdentities,actorUid)});
   // Optional integration is isolated from the existing application.
-  if(isParentPage)import('./google-home-ui.js?v=3.43.0').then(({setupGoogleHome})=>{
+  if(isParentPage)import('./google-home-ui.js?v=3.46.0').then(({setupGoogleHome})=>{
     googleHomeUi=setupGoogleHome({dbApi,db,householdId,toast,playerLabel});
     if(uid&&role==='parent')googleHomeUi.start();
   }).catch(()=>{const el=$('gh-state');if(el)el.textContent='Google Home設定画面を読み込めませんでした。';});
@@ -3347,6 +3455,7 @@ function initUiEvents(){
    if(btn.dataset.activityRequest){const [id,kind]=btn.dataset.activityRequest.split(':');requestActivity(id,kind);}
    if(btn.dataset.activityReview){const [rid,action]=btn.dataset.activityReview.split(':');reviewActivity(rid,action);}
    if(btn.dataset.effortDay){effortCalendarDay=Number(btn.dataset.effortDay);renderEffortCalendar();}
+   if(btn.dataset.quotaAction){const [action,id]=btn.dataset.quotaAction.split(':');openDailyQuota(action,id);return;}
    if(btn.dataset.dailyParentStart&&isParentPage){openDailyParentStart(btn.dataset.dailyParentStart);return;}
    if(btn.dataset.dailyParentStop&&isParentPage){const [id,mode]=btn.dataset.dailyParentStop.split(':');if(confirm(playerLabel(id)+'の利用を現在時刻で終了しますか？'))dailyPlayAction(id,'end',mode);return;}
    if(btn.dataset.videoStart)startVideo(btn.dataset.videoStart);
@@ -3396,6 +3505,14 @@ function initUiEvents(){
   $('rest-override-minutes')?.addEventListener('input',updateRestOverridePreview);
   $('rest-override-dialog')?.addEventListener('close',()=>{pendingRestOverride=null;});
   $('pokemon-release-ack')?.addEventListener('click',acknowledgeRelease);
+   $('quota-notify')?.addEventListener('click',async()=>{
+     if(parentQuotaNoticeEnabled){parentQuotaNoticeEnabled=false;saveFlag('asobu.parent.quota-notice',false);$('quota-notify').textContent='異常時の端末通知をON';return;}
+     if(typeof Notification==='undefined'||!('serviceWorker' in navigator))return toast('この端末では通知に対応していません。');
+     if(await Notification.requestPermission()!=='granted')return toast('通知の許可が必要です。');
+     parentQuotaNoticeEnabled=true;saveFlag('asobu.parent.quota-notice',true);$('quota-notify').textContent='異常時の端末通知をOFF';parentQuotaAlerts(Date.now());
+   });
+   if($('quota-notify'))$('quota-notify').textContent=parentQuotaNoticeEnabled?'異常時の端末通知をOFF':'異常時の端末通知をON';
+   $('quota-form')?.addEventListener('submit',submitDailyQuota);
    $('daily-parent-start-form')?.addEventListener('submit',submitDailyParentStart);
    $('daily-parent-start-at')?.addEventListener('input',updateDailyParentStartPreview);
    $('daily-parent-start-mode')?.addEventListener('change',updateDailyParentStartPreview);

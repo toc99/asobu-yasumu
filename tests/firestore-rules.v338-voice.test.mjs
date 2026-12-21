@@ -180,4 +180,13 @@ else{
   }
  });
 
+ test('calendar quota and approved extension cooperate with voice and self limits',async()=>{
+  const day=daily.videoDayIndex(Date.now()),slot=day%2===0?'even':'odd',h='v346-voice-calendar';
+  await seed(h,{playMode:'daily',dailyLimitMinutes:60,dailyRewardCursor:day,dailyRewardFromDay:day-2,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:10}},
+   dailyCalendar:{enabled:true,fromDay:day-1,priorDay:day-2,priorMinutes:60,weekday:90,saturday:90,holiday:90,vacationFrom:0,vacationTo:0,vacationMinutes:90,dates:{[day]:90}},
+   dailyExtra:{day,minutes:20},dailyPlayUsage:{day,usedMs:45*MIN},dailyPlayPause:daily.videoDailyPauseReset(),selfLimitMode:'bounded',selfLimitSchedule:{fromDay:day,minutes:90,previousMinutes:null},selfLimitByDay:{[slot]:{day,minutes:80}}});
+  await assertSucceeds((await ops(h)).startVideo('older'));
+  await assertSucceeds((await ops(h)).stopVideo('older'));
+ });
+
 }

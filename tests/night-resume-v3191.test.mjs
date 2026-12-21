@@ -11,7 +11,9 @@ test('night resume permission route precedes expensive general profile validator
   const profileRules=rules.slice(rules.indexOf('match /profiles/{playerId}'),rules.indexOf('match /sessions/{sid}'));
   assert.match(profileRules,/allow update: if validProfileWrite\(h,playerId\);/);
   const dispatcher=rules.slice(rules.indexOf('function validProfileWrite('),rules.indexOf('function validMemberCycleSession('));
-  assert.match(dispatcher,/role in \['parent','kid'\] \? validMemberProfileWrite\(h,id,role,changed\)/);
+  assert.match(dispatcher,/role in \['parent','kid'\] \? \(/);
+  assert.match(dispatcher,/: validMemberProfileWrite\(h,id,role,changed\)\)\)/);
+  assert.match(dispatcher,/: validVoiceTimerUpdate\(h,id,changed\)/);
   const memberRules=rules.slice(rules.indexOf('function validMemberProfileWrite('),rules.indexOf('function validProfileWrite('));
   const early=memberRules.indexOf('validKidNightResume(h, playerId)');
   const general=memberRules.indexOf('validKidFavoriteTeamUpdate()');

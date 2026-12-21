@@ -1,5 +1,5 @@
 import {checkSelfLimitChange,SELF_LIMIT_MODES} from './self-limit-policy.js';
-import {videoDayIndex,dailyPlayEffectiveLimit,dailyPlayLimit,dailyPlayRecorded,selfLimitSlot,selfLimitAt,selfLimitStanding} from './video-cycle-policy.js';
+import {videoDayIndex,dailyPlayEffectiveLimit,dailyScheduledLimit,dailyPlayRecorded,selfLimitSlot,selfLimitAt,selfLimitStanding} from './video-cycle-policy.js';
 export {selfLimitSlot,selfLimitAt,selfLimitStanding,selfLimitForDay} from './video-cycle-policy.js';
 // SDK-injected transaction. Firestore independently verifies identity, date, cap and audit.
 export async function saveSelfLimit({db,api,householdId,uid,childId,action,day=-1,value,now=Date.now}){
@@ -20,7 +20,7 @@ export async function saveSelfLimit({db,api,householdId,uid,childId,action,day=-
    if(![today,today+1].includes(day)||(action==='schedule'&&day!==today+1)||p.playMode!=='daily'||p.activeStart>0||p.videoStartedAt!=null||p.pauseStartedAt!=null)throw Error('day or active');
    if(p.dailyRewardCursor!==undefined&&p.dailyRewardCursor!==today)throw Error('daily rollover required');
    before=action==='schedule'?selfLimitStanding(p,day):selfLimitAt(p,day);
-   const cap=day===today?dailyPlayEffectiveLimit(p,at):dailyPlayLimit(p);
+   const cap=day===today?dailyPlayEffectiveLimit(p,at):dailyScheduledLimit(p,day);
    if(!(parent&&value===null)){
     const error=checkSelfLimitChange({mode:parent?'bounded':p.selfLimitMode,playMode:p.playMode,authenticatedChildId:childId,targetChildId:childId,today,day,active:false,parentMinutes:cap,previousMinutes:before,standingMinutes:action==='day'?selfLimitStanding(p,day):null,proposedMinutes:value,usedMs:day===today?dailyPlayRecorded(p,at):0});
     if(error)throw Error(error);
