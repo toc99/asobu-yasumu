@@ -1,3 +1,4 @@
+import {saveDailyQuota} from '../daily-quota-store.js';
 import * as api from 'firebase/firestore';
 import {saveDailyParentStart} from '../daily-parent-start.js';
 import test,{after} from 'node:test';
@@ -127,8 +128,8 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   const now=Date.now(),day=videoDayIndex(now),slot=day%2===0?'even':'odd';
   const own=env.authenticatedContext('own-kid').firestore();
   const initial={dailyLimitMinutes:60,dailyPenaltyEnabled:true,dailyRewardCursor:day,dailyRewardFromDay:day-5,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:10}},selfLimitMode:'tighten-only',selfLimitSchedule:{fromDay:day,minutes:45,previousMinutes:50},selfLimitByDay:{[slot]:{day,minutes:40}},dailyPlayUsage:{day,usedMs:10*MIN},dailyVideoUsage:{day,usedMs:5*MIN},videoStartedAt:Timestamp.fromMillis(now-5*MIN),videoDurationMinutes:30,pauseCount:1,pauseStartedAt:Timestamp.fromMillis(now-2*MIN)};
-  for(const [h,db,actor] of [['v3401-own',own,'own-kid'],['v3401-shared',kid,'kid-user']]){
-   await seed(h,initial);
+  for(const [h,db,actor] of [['v3401-own',own,'own-kid'],['v3401-shared',kid,'kid-user'],['v346-calendar-resume',own,'own-kid']]){
+   await seed(h,h==='v346-calendar-resume'?{...initial,dailyCalendar:{enabled:true,fromDay:day-1,priorDay:day-2,priorMinutes:60,weekday:90,saturday:90,holiday:90,vacationFrom:0,vacationTo:0,vacationMinutes:90,dates:{[day]:90}},dailyExtra:{day,minutes:20}}:initial);
    await assertFails(resumeVideo(h,db,actor,p=>({...p,dailyPlayPause:{day,usedMs:0}})));
    await assertFails(resumeVideo(h,db,actor,p=>({...p,videoDailyPause:{day,usedMs:0}})));
    await assertFails(resumeVideo(h,db,actor,p=>({...p,selfLimitByDay:{}})));
@@ -148,6 +149,17 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
    await assertFails(resumeVideo(h,own,'own-kid'));
    await assertSucceeds(finish(h,{db:own,actor:'own-kid'}));
   }
+ });
+ test('calendar quota rollover preserves the approved prior day and full excess',async()=>{
+  const day=videoDayIndex(Date.now()),h='v346-calendar-rollover';
+  await seed(h,{dailyPenaltyEnabled:true,dailyRewardCursor:day-1,dailyRewardFromDay:day-5,dailyRewardHistory:{},
+   dailyCalendar:{enabled:true,fromDay:day-2,priorDay:day-3,priorMinutes:60,weekday:120,saturday:120,holiday:120,vacationFrom:0,vacationTo:0,vacationMinutes:120,dates:{[day-1]:60,[day]:180}},
+   dailyExtra:{day:day-1,minutes:20},dailyPlayUsage:{day:day-1,usedMs:180*MIN},dailyVideoUsage:{day:day-1,usedMs:20*MIN}});
+  await assertSucceeds(advanceReward(h));
+  const p=(await getDoc(ref(kid,h))).data();
+  assert.equal(p.dailyRewardHistory[day-1].limitMinutes,80);
+  assert.equal(p.dailyRewardHistory[day-1].nextPenaltyMinutes,100);
+  await assertSucceeds(start(h));
  });
  test('v3.40.1 paused video crossing JST midnight preserves separate daily ledgers',async()=>{
   const now=Date.now(),day=videoDayIndex(now),boundary=day*86400000-32400000,h='v3401-midnight';
@@ -473,6 +485,27 @@ if(!process.env.FIRESTORE_EMULATOR_HOST){test('daily mode requires emulator',{sk
   const gameRow=(await getDoc(session(parent,gameHouse,'retro-game'))).data();
   assert.equal(gameRow.start,startAt);assert.equal(gameRow.deviceId,'sw2');
 
+ });
+
+ test('calendar and same-day extension transactions are parent controlled and preserve usage',async()=>{
+  const day=videoDayIndex(Date.now()),h='v346-quota';
+  await seed(h,{dailyRewardCursor:day,dailyRewardFromDay:day-2,dailyRewardHistory:{[day-1]:{nextPenaltyMinutes:15}},dailyPlayUsage:{day,usedMs:45*MIN}});
+  const params={db:parent,api,householdId:h,uid:'parent-user',id:'older'};
+  const config={enabled:true,weekday:60,saturday:120,holiday:150,vacationFrom:0,vacationTo:0,vacationMinutes:90,dates:{[day+1]:180}};
+  await assertFails(saveDailyQuota({...params,db:kid,uid:'kid-user',action:'calendar',config}));
+  await assertSucceeds(saveDailyQuota({...params,action:'calendar',config}));
+  let p=(await getDoc(ref(parent,h))).data();assert.equal(p.dailyCalendar.priorMinutes,60);
+  await assertFails(start(h));
+  await assertFails(saveDailyQuota({...params,db:kid,uid:'kid-user',action:'grant',minutes:30}));
+  await assertSucceeds(saveDailyQuota({...params,db:kid,uid:'kid-user',action:'request',minutes:30,reason:'あと少し'}));
+  p=(await getDoc(ref(parent,h))).data();
+  await assertFails(saveDailyQuota({...params,db:kid,uid:'kid-user',action:'approve',expectedRequest:p.dailyExtensionRequest.requestedAt.toMillis()}));
+  await assertSucceeds(saveDailyQuota({...params,action:'approve',expectedRequest:p.dailyExtensionRequest.requestedAt.toMillis()}));
+  p=(await getDoc(ref(parent,h))).data();assert.equal(p.dailyExtra.minutes,30);
+  await assertSucceeds(start(h));await assertSucceeds(finish(h,{sid:'v346-play'}));
+  await assertSucceeds(saveDailyQuota({...params,action:'grant',minutes:10}));assert.equal((await getDoc(ref(parent,h))).data().dailyExtra.minutes,40);
+  const own=env.authenticatedContext('own-kid').firestore();
+  await assertFails(saveDailyQuota({...params,id:'younger',db:own,uid:'own-kid',action:'request',minutes:10}));
  });
 
 }

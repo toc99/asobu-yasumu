@@ -81,6 +81,26 @@ export function historicalVideoUsage(rows,id,now){
 /* v3.35: combined per-child daily quota, JST and excluding pause time. */
 export const isDailyMode=p=>p?.playMode==='daily';
 export function dailyPlayLimit(p){const n=p?.dailyLimitMinutes;return Number.isInteger(n)&&n>=1&&n<=1440?n:0;}
+// Official Cabinet Office calendar 2026–2027 (including substitute holidays).
+export const JAPAN_HOLIDAY_DAYS=Object.freeze([20454, 20465, 20495, 20507, 20532, 20572, 20576, 20577, 20578, 20579, 20654, 20676, 20717, 20718, 20719, 20738, 20760, 20780, 20819, 20829, 20860, 20872, 20898, 20899, 20937, 20941, 20942, 20943, 21018, 21041, 21081, 21084, 21102, 21125, 21145]);
+export const HOLIDAY_COVERAGE_END='2027-12-31';
+const validQuota=n=>Number.isInteger(n)&&n>=1&&n<=1440;
+export function dailyScheduledLimit(p,day){
+ const base=dailyPlayLimit(p),c=p?.dailyCalendar;
+ if(!c)return base;
+ if(day<c.fromDay)return day===c.priorDay&&validQuota(c.priorMinutes)?c.priorMinutes:base;
+ if(c.enabled!==true)return base;
+ const specific=c.dates?.[String(day)];
+ if(validQuota(specific))return specific;
+ if(day>=c.vacationFrom&&day<=c.vacationTo&&validQuota(c.vacationMinutes))return c.vacationMinutes;
+ const weekday=(day+4)%7;
+ const limit=weekday===0||JAPAN_HOLIDAY_DAYS.includes(day)?c.holiday:weekday===6?c.saturday:c.weekday;
+ return validQuota(limit)?limit:base;
+}
+export function dailyExtraMinutes(p,day){
+ const x=p?.dailyExtra;
+ return x?.day===day&&Number.isInteger(x.minutes)&&x.minutes>=0?Math.min(x.minutes,1440-dailyScheduledLimit(p,day)):0;
+}
 // After the grace period count the entire excess. No debt beyond the following JST day.
 export function dailyPenaltyAmount(usedMs,effectiveMinutes,baseMinutes){
  const excess=Math.max(0,usedMs-effectiveMinutes*MINUTE);
@@ -89,7 +109,7 @@ export function dailyPenaltyAmount(usedMs,effectiveMinutes,baseMinutes){
 function penaltyForDay(p,day){
  const prior=p?.dailyRewardHistory?.[String(day-1)];
  if(p?.dailyPenaltyWaivedDay===day)return 0;
- const minutes=Math.min(nonnegative(prior?.nextPenaltyMinutes),dailyPlayLimit(p));
+ const minutes=Math.min(nonnegative(prior?.nextPenaltyMinutes),dailyScheduledLimit(p,day));
  return Math.max(0,minutes-reliefForDay(p,day));
 }
 function reliefForDay(p,day){
@@ -100,7 +120,7 @@ export function dailyReliefPatch(p,now,minutes){
  if(!Number.isInteger(minutes)||minutes<1||minutes>amount)throw Error('解除する分数を確認してください。');
  return minutes===amount?{dailyPenaltyWaivedDay:day}:{dailyPenaltyRelief:{day,minutes:reliefForDay(p,day)+minutes}};
 }
-function effectiveForDay(p,day){return dailyPlayLimit(p)-penaltyForDay(p,day);}
+function effectiveForDay(p,day){return dailyScheduledLimit(p,day)-penaltyForDay(p,day)+dailyExtraMinutes(p,day);}
 function projectedRewardProfile(p,now){
  if(!isDailyMode(p))return p;
  // Read-only projection for timers and the bridge before the first client rollover.
@@ -109,7 +129,7 @@ function projectedRewardProfile(p,now){
  return result;
 }
 export function dailyPenaltyMinutes(p,now){return isDailyMode(p)?penaltyForDay(projectedRewardProfile(p,now),videoDayIndex(now)):0;}
-export function dailyPlayEffectiveLimit(p,now){return dailyPlayLimit(p)-dailyPenaltyMinutes(p,now);}
+export function dailyPlayEffectiveLimit(p,now){return dailyScheduledLimit(p,videoDayIndex(now))-dailyPenaltyMinutes(p,now)+dailyExtraMinutes(p,videoDayIndex(now));}
 export const selfLimitSlot=day=>day%2===0?'even':'odd';
 export function selfLimitAt(p,day){
  const e=p?.selfLimitByDay?.[selfLimitSlot(day)];
@@ -137,12 +157,12 @@ export function dailyPlayUsed(p,now){return dailyPlayRecorded(p,now)+dailyPlayAc
 export function dailyPlayExcess(p,now){return isDailyMode(p)?Math.max(0,dailyPlayUsed(p,now)-dailyPlayEffectiveLimit(p,now)*MINUTE):0;}
 export function dailyPenaltyPreview(p,now){
  return isDailyMode(p)&&p.dailyPenaltyEnabled===true
-   ?dailyPenaltyAmount(dailyPlayUsed(p,now),dailyPlayEffectiveLimit(p,now),dailyPlayLimit(p)):0;
+   ?dailyPenaltyAmount(dailyPlayUsed(p,now),dailyPlayEffectiveLimit(p,now),p.dailyCalendar?1440:dailyPlayLimit(p)):0;
 }
 // Both the screen and spoken reminders project the same allowance if play stops now.
 export function dailyTomorrowPreview(p,now){
  if(!isDailyMode(p))return null;
- const base=dailyPlayLimit(p),deduction=dailyPenaltyPreview(p,now);
+ const base=dailyScheduledLimit(p,videoDayIndex(now)+1),deduction=Math.min(base,dailyPenaltyPreview(p,now));
  const self=selfLimitForDay(p,videoDayIndex(now)+1);
  const minutes=Math.min(base-deduction,self??base);
  const hours=Math.floor(minutes/60),rest=minutes%60;
@@ -215,14 +235,14 @@ export function dailyRewardDayRecord(p,day){
  const active=activeStart>0?Math.max(0,activeEnd-Math.max(start,activeStart)-paused):0;
  const usedMs=dailyPlayRecorded(p,start)+active;
  const videoMs=dailyVideoRecorded(p,start)+(videoStart>0&&!gameStart?active:0);
- const baseLimitMinutes=dailyPlayLimit(p),penaltyMinutes=penaltyForDay(p,day),limitMinutes=baseLimitMinutes-penaltyMinutes;
+ const baseLimitMinutes=dailyScheduledLimit(p,day),penaltyMinutes=penaltyForDay(p,day),limitMinutes=baseLimitMinutes-penaltyMinutes+dailyExtraMinutes(p,day);
  const record={usedMs,videoMs,limitMinutes,eligible:limitMinutes>0&&day>=p.dailyRewardFromDay&&usedMs<=limitMinutes*MINUTE};
  const from=p.dailyBonusFromDay;
  const bonus=record.eligible&&Number.isInteger(from)&&from>0&&day>=from?dailyTimeBonusXp(usedMs,limitMinutes):0;
  if(bonus>0)record.bonusXp=bonus;
  // Old records remain readable; include adjustment details only when relevant.
  if(p.dailyPenaltyEnabled===true||penaltyMinutes>0)Object.assign(record,{baseLimitMinutes,penaltyMinutes,
-  nextPenaltyMinutes:p.dailyPenaltyEnabled===true?dailyPenaltyAmount(usedMs,limitMinutes,baseLimitMinutes):0});
+  nextPenaltyMinutes:p.dailyPenaltyEnabled===true?dailyPenaltyAmount(usedMs,limitMinutes,p.dailyCalendar?1440:baseLimitMinutes):0});
  return record;
 }
 export function dailyRewardAdvance(p,now){

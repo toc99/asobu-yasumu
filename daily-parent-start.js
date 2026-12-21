@@ -1,6 +1,6 @@
 // Parent-only recording of actual use; the running interval, not the stored
 // ledger, accounts for elapsed time until the normal finish/switch transaction.
-import {isDailyMode,dailyPlayLimit,dailyPlayOperationalLimit,dailyPlayUsageAfter,dailyVideoUsageAfter,dailyVideoLimit,videoDayStart,videoDayIndex,videoDailyPauseReset} from './video-cycle-policy.js?v=3.43.0';
+import {isDailyMode,dailyPlayLimit,dailyPlayOperationalLimit,dailyPlayUsageAfter,dailyVideoUsageAfter,dailyVideoLimit,videoDayStart,videoDayIndex,videoDailyPauseReset} from './video-cycle-policy.js?v=3.46.0';
 export function dailyParentStartEarliest(p,now,lastEnd=0){
  return Math.max(videoDayStart(now),p.restStart||0,p.restUntil||0,p.manualRestUntil||0,lastEnd);
 }

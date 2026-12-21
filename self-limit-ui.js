@@ -1,5 +1,5 @@
 import {selfLimitAt,selfLimitStanding,selfLimitForDay} from './self-limit-store.js';
-import {videoDayIndex,dailyPlayEffectiveLimit,dailyPlayLimit,dailyPlayRecorded} from './video-cycle-policy.js';
+import {videoDayIndex,dailyPlayEffectiveLimit,dailyScheduledLimit,dailyPlayRecorded} from './video-cycle-policy.js';
 const modes=[['parent-only','保護者のみ'],['tighten-only','自主制限のみ'],['bounded','範囲内で自由設定']];
 const modeName=p=>modes.find(([key])=>key===p?.selfLimitMode)?.[1]??modes[0][1];
 const fmt=n=>n===null?'未設定':n+'分';
@@ -34,7 +34,7 @@ export function openSelfLimitDialog({profile:p,id,now,parent,modeOnly,save,notif
   if(modeOnly){info.textContent='権限を変更しても設定済みの時間は解除されません。';return;}
   const day=scope.value==='today'?today:today+1;
   previous=scope.value==='schedule'?selfLimitStanding(p,day):selfLimitAt(p,day);
-  cap=scope.value==='today'?dailyPlayEffectiveLimit(p,now):dailyPlayLimit(p);
+  cap=scope.value==='today'?dailyPlayEffectiveLimit(p,now):dailyScheduledLimit(p,videoDayIndex(now)+1);
   const standing=scope.value==='schedule'?null:selfLimitStanding(p,day);
   if(!parent&&p.selfLimitMode==='tighten-only'){if(previous!==null)cap=Math.min(cap,previous);if(standing!==null)cap=Math.min(cap,standing);}
   const min=day===today?Math.max(1,Math.ceil(dailyPlayRecorded(p,now)/60000)):1;
