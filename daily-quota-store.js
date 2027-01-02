@@ -1,4 +1,4 @@
-import {videoDayIndex,dailyScheduledLimit,dailyExtraMinutes,isDailyMode,dailyPlayLimit,videoDayStart} from './video-cycle-policy.js?v=3.46.0';
+import {videoDayIndex,dailyScheduledLimit,dailyExtraMinutes,isDailyMode,dailyPlayLimit,videoDayStart} from './video-cycle-policy.js?v=3.46.1';
 const valid=n=>Number.isInteger(n)&&n>=1&&n<=1440;
 export function makeCalendar(p,day,config){
  const {enabled,weekday,saturday,holiday,vacationFrom=0,vacationTo=0,vacationMinutes=weekday,dates={}}=config;

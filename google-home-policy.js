@@ -1,5 +1,6 @@
 // Pure notification planning. Does not mutate play/rest/reward data.
 import {carryoverForecast,completedCarryover} from './cycle-policy.js';
+import {canResumeInMorning} from './early-resume-policy.js';
 import {effectivePausedMillis} from './pause-timing.js';
 import {remainingVideoMs,recordedVideoMillis,dailyVideoLimit,dailyVideoDeadline,videoDayIndex,isDailyMode,dailyPlayDeadline,dailyPlayEffectiveLimit,dailyPlayOperationalLimit,dailyPlayOperationalExcess,dailyOverrunMessage} from './video-cycle-policy.js';
 import {pokemonName} from './pokedex-data.js';
@@ -118,7 +119,8 @@ export function timedEvents(profiles,settings,c,now=Date.now(),validationWindow=
    if(!paused){
     if(!combined){
      const info=carryoverForecast(p,settings,now,Math.max(0,now-start-pausedMs));
-     if(info){
+     // 起床後に休憩の消化を再開できる時間帯は、今朝への持ち越しを予告しない。
+     if(info&&!canResumeInMorning(now,minute(settings.nightPause.end))){
       // lastSessionId is updated on final stop, not on an intermediate mode switch.
       const key=id+':'+(p.lastSessionId||'first')+':'+info.stop;
       const morning=jstDay(now)===jstDay(info.morning)?'今朝':'明日';
