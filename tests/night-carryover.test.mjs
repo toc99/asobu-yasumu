@@ -56,6 +56,20 @@ test('overnight wording and cycle identity survive switching but change after fi
  const event=timedEvents({older:late},settings,c,afterMidnight).find(e=>e.type==='carryBegin');
  assert.ok(event.text.includes('今朝'));assert.ok(!event.text.includes('2分増える'));
 });
+test('起床後はゲーム・動画の開始だけを案内し、持ち越しを予告しない',()=>{
+ const c={...defaultConfig(),enabled:true,quietStart:'00:00',quietEnd:'00:00',
+  types:{gameStart:true,videoStart:true,carryWarning:true,carryBegin:true}};
+ const custom={nightPause:{...settings.nightPause,end:'08:00'}};
+ for(const mode of ['game','video']){
+  const events=time=>{
+   const now=ms(time)+24*60*M;
+   const profile=mode==='game'?{activeStart:now,startedAt:ts(now)}:{videoStartedAt:ts(now)};
+   return timedEvents({older:profile},custom,c,now).map(e=>e.type);
+  };
+  assert.ok(events('04:59').includes('carryBegin'));
+  for(const time of ['05:00','06:30','07:59'])assert.deepEqual(events(time),[mode+'Start']);
+ }
+});
 test('separate child keys, disabled warnings, and quiet hours',()=>{
  const c={...defaultConfig(),enabled:true,types:{carryWarning:true,carryBegin:true}};
  const events=timedEvents({older:p,younger:p},settings,c,ms('21:10'));
